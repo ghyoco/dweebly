@@ -1,0 +1,146 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { createSyncServer, type SyncServerHandle } from '../src/app.ts';
+import type { ReviewEvent, StoredReviewEvent } from '../src/types.ts';
+
+const TEST_DIR = path.dirname(fileURLToPath(import.meta.url));
+const DATA_DIR = path.resolve(TEST_DIR, '../data');
+
+interface TestContext {
+  baseUrl: string;
+  handle: SyncServerHandle;
+  tempDir: string;
+}
+
+const activeContexts: TestContext[] = [];
+
+async function startTestServer(syncApiToken = ''): Promise<TestContext> {
+  const tempDir = mkdtempSync(path.join(tmpdir(), 'japun-sync-test-'));
+  const handle = createSyncServer({
+    syncDbPath: path.join(tempDir, 'sync.sqlite'),
+    datasetWebPath: path.join(DATA_DIR, 'japun-web.json'),
+    datasetSqlitePath: path.join(DATA_DIR, 'japun.sqlite'),
+    syncApiToken,
+  });
+  await new Promise<void>((resolve) => handle.server.listen(0, '127.0.0.1', resolve));
+  const { port } = handle.server.address() as AddressInfo;
+  const ctx: TestContext = { baseUrl: `http://127.0.0.1:${port}`, handle, tempDir };
+  activeContexts.push(ctx);
+  return ctx;
+}
+
+afterEach(async () => {
+  while (activeContexts.length > 0) {
+    const ctx = activeContexts.pop()!;
+    await ctx.handle.close();
+    rmSync(ctx.tempDir, { recursive: true, force: true });
+  }
+});
+
+function sampleEvent(eventId: string, itemId: string, deviceId = 'ipad-1'): ReviewEvent {
+  return {
+    eventId,
+    itemId,
+    mode: 'writing',
+    rating: 3,
+    durationMs: 4200,
+    reviewedAt: '2026-12-25T02:00:00.000Z',
+    deviceId,
+    skippedKnown: false,
+  };
+}
+
+describe('Ubuntu sync server', () => {
+  it('serves /health, CORS headers, and /dataset/web', async () => {
+    const { baseUrl } = await startTestServer();
+    const healthRes = await fetch(`${baseUrl}/health`);
+    assert.equal(healthRes.status, 200);
+    assert.equal(healthRes.headers.get('access-control-allow-origin'), '*');
+    const health = (await healthRes.json()) as Record<string, unknown>;
+    assert.equal(health.ok, true);
+    assert.equal(health.eventsCount, 0);
+    assert.ok(Number(health.datasetItems) >= 470);
+    assert.ok(Number(health.datasetStrokes) >= 500);
+
+    const datasetRes = await fetch(`${baseUrl}/dataset/web`);
+    assert.equal(datasetRes.status, 200);
+    const bundle = (await datasetRes.json()) as { items: unknown[]; strokes: Record<string, unknown> };
+    assert.equal(bundle.items.length, health.datasetItems);
+    assert.equal(Object.keys(bundle.strokes).length, health.datasetStrokes);
+  });
+
+  it('pushes idempotently and pulls incrementally by since_seq', async () => {
+    const { baseUrl } = await startTestServer();
+    const batch1 = [
+      sampleEvent('ev-1', 'hiragana-001', 'iphone'),
+      sampleEvent('ev-2', 'n5-001', 'ipad'),
+    ];
+    const push1 = await fetch(`${baseUrl}/sync/push`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ events: batch1 }),
+    });
+    assert.equal(push1.status, 200);
+    assert.deepEqual(await push1.json(), { accepted: 2, duplicates: 0, latestSeq: 2 });
+
+    const push2 = await fetch(`${baseUrl}/sync/push`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        events: [batch1[0], { ...sampleEvent('ev-3', 'n5-002', 'ipad'), skippedKnown: true }],
+      }),
+    });
+    assert.equal(push2.status, 200);
+    assert.deepEqual(await push2.json(), { accepted: 1, duplicates: 1, latestSeq: 3 });
+
+    const pullAll = await fetch(`${baseUrl}/sync/pull?since_seq=0`);
+    const allData = (await pullAll.json()) as { events: StoredReviewEvent[]; latestSeq: number };
+    assert.equal(allData.latestSeq, 3);
+    assert.equal(allData.events.length, 3);
+    assert.equal(allData.events[2]?.skippedKnown, true);
+
+    const pullInc = await fetch(`${baseUrl}/sync/pull?since_seq=2`);
+    const incData = (await pullInc.json()) as { events: StoredReviewEvent[]; latestSeq: number };
+    assert.equal(incData.latestSeq, 3);
+    assert.equal(incData.events.length, 1);
+    assert.equal(incData.events[0]?.eventId, 'ev-3');
+    assert.equal(incData.events[0]?.seq, 3);
+  });
+
+  it('validates payloads and query params explicitly', async () => {
+    const { baseUrl } = await startTestServer();
+    const badPush = await fetch(`${baseUrl}/sync/push`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ events: [{ eventId: 'x', itemId: 'y', mode: 'invalid', rating: 9 }] }),
+    });
+    assert.equal(badPush.status, 400);
+
+    const badPull = await fetch(`${baseUrl}/sync/pull?since_seq=-5`);
+    assert.equal(badPull.status, 400);
+  });
+
+  it('enforces Bearer token auth when SYNC_API_TOKEN is set', async () => {
+    const { baseUrl } = await startTestServer('secret-lan-token');
+    const preflight = await fetch(`${baseUrl}/sync/pull`, { method: 'OPTIONS' });
+    assert.equal(preflight.status, 204);
+
+    const noAuth = await fetch(`${baseUrl}/health`);
+    assert.equal(noAuth.status, 401);
+
+    const wrongAuth = await fetch(`${baseUrl}/health`, {
+      headers: { Authorization: 'Bearer wrong-token' },
+    });
+    assert.equal(wrongAuth.status, 401);
+
+    const okAuth = await fetch(`${baseUrl}/health`, {
+      headers: { Authorization: 'Bearer secret-lan-token' },
+    });
+    assert.equal(okAuth.status, 200);
+  });
+});

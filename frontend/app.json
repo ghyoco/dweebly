@@ -1,0 +1,35 @@
+{
+  "expo": {
+    "name": "Japun",
+    "slug": "japun",
+    "version": "1.0.0",
+    "scheme": "japun",
+    "orientation": "default",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#F7F4EC",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "dev.gyo.japun",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "dev.gyo.japun"
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "name": "Japun — Japanese Writing & Reading"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      "expo-sqlite",
+      "expo-asset"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

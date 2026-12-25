@@ -1,0 +1,50 @@
+export type {
+  ScriptType,
+  PhaseId,
+  ReviewMode,
+  Rating,
+  LearningItem,
+  CharacterStrokes,
+  ReviewEvent,
+  Point2D,
+  InkPoint,
+} from './types';
+
+export type { BoundingBox, ParsedStroke } from './svgPath';
+export {
+  parseSvgPath,
+  resamplePolyline,
+  polylineLength,
+  computeBounds,
+  samplePathAtProgress,
+  slicePathByProgress,
+} from './svgPath';
+
+export type { StrokeMatchReason, StrokeMatchResult, MatchOptions } from './strokeMatcher';
+export { evaluateStroke, shouldShowProgressiveHint } from './strokeMatcher';
+
+export type { BrushOptions } from './brushInk';
+export { buildBrushOutline, outlineToSvgPath } from './brushInk';
+
+export type {
+  CardStatus,
+  CardState,
+  DailyConfig,
+  PhaseProgress,
+  DailyQueue,
+  StreakStats,
+} from './fsrs';
+export {
+  PHASE_ORDER,
+  FSRS5_DEFAULT_WEIGHTS,
+  cardKey,
+  createInitialCardState,
+  scheduleCard,
+  replayEvents,
+  computePhaseProgress,
+  buildDailyQueue,
+  buildQuizDistractors,
+  computeStreak,
+} from './fsrs';
+
+export { getWritingTargets } from './wordTargets';

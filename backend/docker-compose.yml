@@ -1,0 +1,19 @@
+services:
+  japun-sync:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: japun-sync
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8787}:8787"
+    environment:
+      PORT: "8787"
+      HOST: "0.0.0.0"
+      SYNC_DB_PATH: /var/lib/japun/sync.sqlite
+      SYNC_API_TOKEN: "${SYNC_API_TOKEN:-}"
+    volumes:
+      - japun_sync_data:/var/lib/japun
+
+volumes:
+  japun_sync_data:

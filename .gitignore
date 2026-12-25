@@ -1,0 +1,11 @@
+AGENTS.md
+node_modules/
+.expo/
+dist/
+.env
+.env.*
+*.log
+.DS_Store
+backend/.cache/
+backend/data/sync.sqlite
+backend/data/sync.sqlite-*
