@@ -9,6 +9,7 @@ import {
   pullReviewEvents,
   readDatasetStats,
 } from './db.ts';
+import { tryServeStaticWeb } from './staticWeb.ts';
 import { parsePushPayload, parseSinceSeq } from './validation.ts';
 
 export interface SyncServerConfig {
@@ -16,6 +17,7 @@ export interface SyncServerConfig {
   datasetWebPath: string;
   datasetSqlitePath: string;
   syncApiToken?: string;
+  webDistDir?: string;
 }
 
 export interface SyncServerHandle {
@@ -115,13 +117,17 @@ function handleSyncPull(url: URL, res: ServerResponse, db: DatabaseSync): void {
   sendJson(res, 200, pullReviewEvents(db, sinceSeq));
 }
 
+function isApiPath(pathname: string): boolean {
+  return pathname === '/health' || pathname === '/dataset/web' || pathname.startsWith('/sync/');
+}
+
 async function dispatchRoute(
   req: IncomingMessage,
   res: ServerResponse,
+  url: URL,
   db: DatabaseSync,
   config: SyncServerConfig,
 ): Promise<void> {
-  const url = new URL(req.url ?? '/', 'http://localhost');
   if (req.method === 'GET' && url.pathname === '/health') {
     return handleHealth(res, db, config);
   }
@@ -133,6 +139,9 @@ async function dispatchRoute(
   }
   if (req.method === 'GET' && url.pathname === '/sync/pull') {
     return handleSyncPull(url, res, db);
+  }
+  if (req.method === 'GET' && tryServeStaticWeb(url.pathname, res, config.webDistDir)) {
+    return;
   }
   sendJson(res, 404, { error: 'Not found' });
 }
@@ -149,12 +158,13 @@ async function routeRequest(
     res.end();
     return;
   }
+  const url = new URL(req.url ?? '/', 'http://localhost');
   const token = config.syncApiToken?.trim() ?? '';
-  if (token.length > 0 && !isAuthorized(req, token)) {
+  if (token.length > 0 && isApiPath(url.pathname) && !isAuthorized(req, token)) {
     sendJson(res, 401, { error: 'Unauthorized' });
     return;
   }
-  await dispatchRoute(req, res, db, config);
+  await dispatchRoute(req, res, url, db, config);
 }
 
 export function createSyncServer(config: SyncServerConfig): SyncServerHandle {

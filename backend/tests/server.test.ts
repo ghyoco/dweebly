@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -19,13 +19,14 @@ interface TestContext {
 
 const activeContexts: TestContext[] = [];
 
-async function startTestServer(syncApiToken = ''): Promise<TestContext> {
+async function startTestServer(syncApiToken = '', webDistDir?: string): Promise<TestContext> {
   const tempDir = mkdtempSync(path.join(tmpdir(), 'japun-sync-test-'));
   const handle = createSyncServer({
     syncDbPath: path.join(tempDir, 'sync.sqlite'),
     datasetWebPath: path.join(DATA_DIR, 'japun-web.json'),
     datasetSqlitePath: path.join(DATA_DIR, 'japun.sqlite'),
     syncApiToken,
+    webDistDir,
   });
   await new Promise<void>((resolve) => handle.server.listen(0, '127.0.0.1', resolve));
   const { port } = handle.server.address() as AddressInfo;
@@ -142,5 +143,39 @@ describe('Ubuntu sync server', () => {
       headers: { Authorization: 'Bearer secret-lan-token' },
     });
     assert.equal(okAuth.status, 200);
+  });
+
+  it('serves static SPA routes without auth while protecting API routes and blocking traversal', async () => {
+    const webDir = mkdtempSync(path.join(tmpdir(), 'japun-web-test-'));
+    try {
+      mkdirSync(path.join(webDir, '_expo'), { recursive: true });
+      writeFileSync(path.join(webDir, 'index.html'), '<!doctype html><html><body>Japun</body></html>');
+      writeFileSync(path.join(webDir, '_expo', 'app.js'), 'console.log("ok");');
+      const { baseUrl } = await startTestServer('secret-lan-token', webDir);
+
+      const rootRes = await fetch(`${baseUrl}/`);
+      assert.equal(rootRes.status, 200);
+      assert.match(rootRes.headers.get('content-type') ?? '', /^text\/html/);
+      assert.match(await rootRes.text(), /Japun/);
+
+      const spaRes = await fetch(`${baseUrl}/write`);
+      assert.equal(spaRes.status, 200);
+      assert.match(spaRes.headers.get('content-type') ?? '', /^text\/html/);
+
+      const jsRes = await fetch(`${baseUrl}/_expo/app.js`);
+      assert.equal(jsRes.status, 200);
+      assert.match(jsRes.headers.get('content-type') ?? '', /^application\/javascript/);
+
+      const traversalRes = await fetch(`${baseUrl}/%2e%2e/secret.txt`);
+      assert.ok(traversalRes.status === 403 || traversalRes.status === 404);
+
+      const healthRes = await fetch(`${baseUrl}/health`);
+      assert.equal(healthRes.status, 401);
+
+      const pullRes = await fetch(`${baseUrl}/sync/pull?since_seq=0`);
+      assert.equal(pullRes.status, 401);
+    } finally {
+      rmSync(webDir, { recursive: true, force: true });
+    }
   });
 });
