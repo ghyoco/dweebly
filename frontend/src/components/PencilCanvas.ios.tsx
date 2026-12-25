@@ -194,8 +194,8 @@ function PencilCanvasInner({
         style={[
           styles.frame,
           {
-            width: size,
-            height: size,
+            width: size + 3,
+            height: size + 3,
             borderColor: feedback?.tone === 'error' ? palette.accent : palette.borderStrong,
             backgroundColor: palette.surface,
             transform: [{ translateX: shakeAnim }],

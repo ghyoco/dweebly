@@ -411,11 +411,11 @@ export default function WriteScreen(): React.JSX.Element {
                 onPress={handleNextChar}
                 style={[styles.primaryBtn, { backgroundColor: palette.indigo }]}
               >
-                <Text style={[styles.primaryBtnText, { color: palette.accentInk }]}>
+                <Text style={[styles.primaryBtnText, { color: palette.indigoInk }]}>
                   Next Character (
                   <Text style={{ fontFamily: FONTS.jpSemiBold }}>{targets[charIdx + 1]}</Text>)
                 </Text>
-                <ArrowRight size={15} color={palette.accentInk} />
+                <ArrowRight size={15} color={palette.indigoInk} />
               </Pressable>
             ) : null}
 

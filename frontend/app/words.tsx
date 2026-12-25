@@ -90,7 +90,7 @@ export default function WordsScreen(): React.JSX.Element {
               onPress={() => router.push('/write')}
               style={[styles.primaryBtn, { backgroundColor: palette.sage }]}
             >
-              <Text style={[styles.primaryBtnText, { color: palette.accentInk }]}>
+              <Text style={[styles.primaryBtnText, { color: palette.sageInk }]}>
                 Go to Writing
               </Text>
             </Pressable>
@@ -239,7 +239,7 @@ export default function WordsScreen(): React.JSX.Element {
                 },
               ]}
             >
-              <Text style={[styles.revealText, { color: palette.accentInk }]}>
+              <Text style={[styles.revealText, { color: palette.indigoInk }]}>
                 Reveal Answer
               </Text>
             </Pressable>

@@ -326,8 +326,8 @@ export default function LibraryScreen(): React.JSX.Element {
                   }}
                   style={[styles.modalBtnPrimary, { backgroundColor: palette.indigo }]}
                 >
-                  <PenTool size={15} color={palette.accentInk} />
-                  <Text style={[styles.modalBtnPrimaryText, { color: palette.accentInk }]}>
+                  <PenTool size={15} color={palette.indigoInk} />
+                  <Text style={[styles.modalBtnPrimaryText, { color: palette.indigoInk }]}>
                     Practice Writing
                   </Text>
                 </Pressable>

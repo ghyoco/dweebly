@@ -311,8 +311,8 @@ export default function SettingsScreen(): React.JSX.Element {
             { backgroundColor: palette.indigo, opacity: busySync ? 0.65 : 1 },
           ]}
         >
-          <RefreshCw size={15} color={palette.accentInk} />
-          <Text style={[styles.primaryBtnText, { color: palette.accentInk }]}>
+          <RefreshCw size={15} color={palette.indigoInk} />
+          <Text style={[styles.primaryBtnText, { color: palette.indigoInk }]}>
             {busySync ? 'Syncing...' : 'Test & Sync Now'}
           </Text>
         </Pressable>

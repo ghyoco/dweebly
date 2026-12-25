@@ -15,8 +15,10 @@ export interface ThemePalette {
   accentInk: string;
   indigo: string;
   indigoSoft: string;
+  indigoInk: string;
   sage: string;
   sageSoft: string;
+  sageInk: string;
   amber: string;
   amberSoft: string;
   gridLine: string;
@@ -39,8 +41,10 @@ export const WASHI_LIGHT: ThemePalette = {
   accentInk: '#FAF6EC',
   indigo: '#233D59',
   indigoSoft: 'rgba(35, 61, 89, 0.10)',
+  indigoInk: '#FAF6EC',
   sage: '#3E5C45',
   sageSoft: 'rgba(62, 92, 69, 0.11)',
+  sageInk: '#FAF6EC',
   amber: '#9C6B27',
   amberSoft: 'rgba(156, 107, 39, 0.12)',
   gridLine: 'rgba(140, 125, 100, 0.30)',
@@ -63,8 +67,10 @@ export const SUMI_DARK: ThemePalette = {
   accentInk: '#FAF6EC',
   indigo: '#6B93BC',
   indigoSoft: 'rgba(107, 147, 188, 0.16)',
+  indigoInk: '#131210',
   sage: '#6B9674',
   sageSoft: 'rgba(107, 150, 116, 0.16)',
+  sageInk: '#131210',
   amber: '#CCA052',
   amberSoft: 'rgba(204, 160, 82, 0.16)',
   gridLine: 'rgba(164, 155, 140, 0.24)',

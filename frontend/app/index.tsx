@@ -64,7 +64,7 @@ export default function TodayScreen(): React.JSX.Element {
         <View style={styles.header}>
           <View style={styles.brandRow}>
             <HankoStamp char="書" color={palette.accent} size={44} />
-            <View>
+            <View style={styles.brandText}>
               <Text style={[styles.title, { color: palette.ink }]}>Japun</Text>
               <Text style={[styles.subtitle, { color: palette.inkMuted }]}>
                 日々の言葉と筆遣い · Daily reading &amp; brush practice
@@ -145,10 +145,10 @@ export default function TodayScreen(): React.JSX.Element {
                   { backgroundColor: palette.indigo, opacity: pressed ? 0.85 : 1 },
                 ]}
               >
-                <Text style={[styles.ctaText, { color: palette.accentInk }]}>
+                <Text style={[styles.ctaText, { color: palette.indigoInk }]}>
                   {wordsQueue.queue.length > 0 ? 'Study Words' : 'Review Done'}
                 </Text>
-                <ArrowRight size={15} color={palette.accentInk} />
+                <ArrowRight size={15} color={palette.indigoInk} />
               </Pressable>
             </View>
 
@@ -177,10 +177,10 @@ export default function TodayScreen(): React.JSX.Element {
                   { backgroundColor: palette.sage, opacity: pressed ? 0.85 : 1 },
                 ]}
               >
-                <Text style={[styles.ctaText, { color: palette.accentInk }]}>
+                <Text style={[styles.ctaText, { color: palette.sageInk }]}>
                   {writingQueue.queue.length > 0 ? 'Write Strokes' : 'Writing Done'}
                 </Text>
-                <ArrowRight size={15} color={palette.accentInk} />
+                <ArrowRight size={15} color={palette.sageInk} />
               </Pressable>
             </View>
           </View>
@@ -349,6 +349,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 13,
+    flex: 1,
+    minWidth: 0,
+  },
+  brandText: {
+    flex: 1,
+    minWidth: 0,
   },
   title: {
     fontFamily: FONTS.serifBold,
