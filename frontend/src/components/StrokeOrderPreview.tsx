@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Line, Path } from 'react-native-svg';
 import { samplePathAtProgress, slicePathByProgress, type CharacterStrokes } from '../engine';
-import type { ThemePalette } from '../theme/tokens';
+import { FONTS, type ThemePalette } from '../theme/tokens';
 import { extractNormalizedPolylines, polylineToPixelSvgPath } from './PencilCanvas.helpers';
 
 interface StrokeOrderPreviewProps {
@@ -133,7 +133,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   box: {
-    borderRadius: 10,
+    borderRadius: 4,
     borderWidth: 1,
     overflow: 'hidden',
   },
@@ -143,17 +143,18 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   caption: {
+    fontFamily: FONTS.sansMedium,
     fontSize: 12,
     fontVariant: ['tabular-nums'],
   },
   replayBtn: {
     borderWidth: 1,
-    borderRadius: 6,
+    borderRadius: 4,
     paddingHorizontal: 10,
     paddingVertical: 4,
   },
   replayText: {
+    fontFamily: FONTS.sansMedium,
     fontSize: 12,
-    fontWeight: '600',
   },
 });

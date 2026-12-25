@@ -15,6 +15,7 @@ import {
   normalizeInkPoint,
 } from './PencilCanvas.helpers';
 import type { AcceptedStroke, PencilCanvasProps } from './PencilCanvas.types';
+import { FONTS } from '../theme/tokens';
 
 function drawGenkoGrid(
   ctx: CanvasRenderingContext2D,
@@ -416,7 +417,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   frame: {
-    borderRadius: 12,
+    borderRadius: 4,
     borderWidth: 1.5,
     overflow: 'hidden',
   },
@@ -429,17 +430,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   counter: {
+    fontFamily: FONTS.sansMedium,
     fontSize: 13,
-    fontWeight: '500',
     fontVariant: ['tabular-nums'],
   },
   pill: {
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 999,
+    borderRadius: 4,
   },
   pillText: {
+    fontFamily: FONTS.sansMedium,
     fontSize: 12,
-    fontWeight: '600',
   },
 });

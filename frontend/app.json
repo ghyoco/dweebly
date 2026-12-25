@@ -6,7 +6,7 @@
     "scheme": "japun",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
-    "backgroundColor": "#F7F4EC",
+    "backgroundColor": "#F3EDE0",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "dev.gyo.japun",

@@ -5,6 +5,7 @@ import { CheckCircle2, Eye, HelpCircle, PenTool, Volume2 } from 'lucide-react-na
 import { buildQuizDistractors, type LearningItem, type Rating } from '../src/engine';
 import { speakJapanese } from '../src/audio/speech';
 import { RatingBar } from '../src/components/RatingBar';
+import { WaDivider } from '../src/components/WaMotifs';
 import { useApp } from '../src/state/AppContext';
 import { FONTS, PHASE_META } from '../src/theme/tokens';
 
@@ -166,185 +167,188 @@ export default function WordsScreen(): React.JSX.Element {
 
       <View
         style={[
-          styles.card,
-          { backgroundColor: palette.surface, borderColor: palette.border },
+          styles.bookplateOuter,
+          { backgroundColor: palette.surface, borderColor: palette.borderStrong },
         ]}
       >
-        <View style={styles.promptArea}>
-          <Text style={[styles.surface, { color: palette.ink }]}>
-            {currentItem.surface}
-          </Text>
-
-          <Pressable
-            onPress={() => void speakJapanese(currentItem.reading || currentItem.surface)}
-            style={({ pressed }) => [
-              styles.audioBtn,
-              {
-                backgroundColor: palette.surfaceAlt,
-                borderColor: palette.borderStrong,
-                opacity: pressed ? 0.72 : 1,
-              },
-            ]}
-          >
-            <Volume2 size={16} color={palette.ink} />
-            <Text style={[styles.audioText, { color: palette.ink }]}>Listen</Text>
-          </Pressable>
-        </View>
-
-        {quizMode ? (
-          <View style={styles.quizGrid}>
-            {quizChoices.map((choice) => {
-              const isSelected = selectedChoiceId === choice.id;
-              const isCorrectChoice = choice.id === currentItem.id;
-              let borderColor = palette.borderStrong;
-              let backgroundColor = palette.bg;
-              if (selectedChoiceId !== null) {
-                if (isCorrectChoice) {
-                  borderColor = palette.sage;
-                  backgroundColor = palette.sageSoft;
-                } else if (isSelected) {
-                  borderColor = palette.accent;
-                  backgroundColor = palette.accentSoft;
-                }
-              }
-              return (
-                <Pressable
-                  key={choice.id}
-                  disabled={selectedChoiceId !== null}
-                  onPress={() => setChoiceState({ itemId: currentItem.id, choiceId: choice.id })}
-                  style={[styles.choiceBtn, { borderColor, backgroundColor }]}
-                >
-                  <Text style={[styles.choiceMeaning, { color: palette.ink }]}>
-                    {choice.meaning}
-                  </Text>
-                  {selectedChoiceId !== null ? (
-                    <Text style={[styles.choiceReading, { color: palette.inkMuted }]}>
-                      {choice.reading} · {choice.romaji}
-                    </Text>
-                  ) : null}
-                </Pressable>
-              );
-            })}
-          </View>
-        ) : !revealed ? (
-          <Pressable
-            onPress={() => setRevealedItemId(currentItem.id)}
-            style={({ pressed }) => [
-              styles.revealBtn,
-              {
-                backgroundColor: palette.accent,
-                opacity: pressed ? 0.84 : 1,
-              },
-            ]}
-          >
-            <Text style={[styles.revealText, { color: palette.accentInk }]}>
-              Reveal Answer
+        <View style={[styles.bookplateInner, { borderColor: palette.border }]}>
+          <View style={styles.promptArea}>
+            <Text style={[styles.surface, { color: palette.ink }]}>
+              {currentItem.surface}
             </Text>
-          </Pressable>
-        ) : null}
 
-        {isAnswerShown ? (
-          <View style={[styles.answerSection, { borderTopColor: palette.border }]}>
-            {quizMode ? (
-              <Text
-                style={[
-                  styles.quizVerdict,
-                  { color: quizCorrect ? palette.sage : palette.accent },
-                ]}
-              >
-                {quizCorrect ? 'Correct — rate your recall' : 'Missed — rate Again to review soon'}
-              </Text>
-            ) : null}
+            <Pressable
+              onPress={() => void speakJapanese(currentItem.reading || currentItem.surface)}
+              style={({ pressed }) => [
+                styles.audioBtn,
+                {
+                  backgroundColor: palette.surfaceAlt,
+                  borderColor: palette.borderStrong,
+                  opacity: pressed ? 0.72 : 1,
+                },
+              ]}
+            >
+              <Volume2 size={16} color={palette.ink} />
+              <Text style={[styles.audioText, { color: palette.ink }]}>Listen</Text>
+            </Pressable>
+          </View>
 
-            <View style={styles.readingRow}>
-              <Text style={[styles.reading, { color: palette.ink }]}>
-                {currentItem.reading}
+          {quizMode ? (
+            <View style={styles.quizGrid}>
+              {quizChoices.map((choice) => {
+                const isSelected = selectedChoiceId === choice.id;
+                const isCorrectChoice = choice.id === currentItem.id;
+                let borderColor = palette.borderStrong;
+                let backgroundColor = palette.bg;
+                if (selectedChoiceId !== null) {
+                  if (isCorrectChoice) {
+                    borderColor = palette.sage;
+                    backgroundColor = palette.sageSoft;
+                  } else if (isSelected) {
+                    borderColor = palette.accent;
+                    backgroundColor = palette.accentSoft;
+                  }
+                }
+                return (
+                  <Pressable
+                    key={choice.id}
+                    disabled={selectedChoiceId !== null}
+                    onPress={() => setChoiceState({ itemId: currentItem.id, choiceId: choice.id })}
+                    style={[styles.choiceBtn, { borderColor, backgroundColor }]}
+                  >
+                    <Text style={[styles.choiceMeaning, { color: palette.ink }]}>
+                      {choice.meaning}
+                    </Text>
+                    {selectedChoiceId !== null ? (
+                      <Text style={[styles.choiceReading, { color: palette.inkMuted }]}>
+                        {choice.reading} · {choice.romaji}
+                      </Text>
+                    ) : null}
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : !revealed ? (
+            <Pressable
+              onPress={() => setRevealedItemId(currentItem.id)}
+              style={({ pressed }) => [
+                styles.revealBtn,
+                {
+                  backgroundColor: palette.indigo,
+                  opacity: pressed ? 0.85 : 1,
+                },
+              ]}
+            >
+              <Text style={[styles.revealText, { color: palette.accentInk }]}>
+                Reveal Answer
               </Text>
-              {showRomaji ? (
-                <Text style={[styles.romaji, { color: palette.inkMuted }]}>
-                  {currentItem.romaji}
+            </Pressable>
+          ) : null}
+
+          {isAnswerShown ? (
+            <View style={styles.answerSection}>
+              <WaDivider palette={palette} />
+              {quizMode ? (
+                <Text
+                  style={[
+                    styles.quizVerdict,
+                    { color: quizCorrect ? palette.sage : palette.accent },
+                  ]}
+                >
+                  {quizCorrect ? 'Correct — rate your recall' : 'Missed — rate Again to review soon'}
                 </Text>
               ) : null}
-            </View>
 
-            <Text style={[styles.meaning, { color: palette.ink }]}>
-              {currentItem.meaning}
-            </Text>
-
-            {currentItem.exampleJp ? (
-              <View
-                style={[
-                  styles.exampleBox,
-                  { backgroundColor: palette.bg, borderColor: palette.border },
-                ]}
-              >
-                <View style={styles.exampleHeader}>
-                  <Text style={[styles.exampleLabel, { color: palette.inkMuted }]}>
-                    EXAMPLE
+              <View style={styles.readingRow}>
+                <Text style={[styles.reading, { color: palette.ink }]}>
+                  {currentItem.reading}
+                </Text>
+                {showRomaji ? (
+                  <Text style={[styles.romaji, { color: palette.inkMuted }]}>
+                    {currentItem.romaji}
                   </Text>
+                ) : null}
+              </View>
+
+              <Text style={[styles.meaning, { color: palette.ink }]}>
+                {currentItem.meaning}
+              </Text>
+
+              {currentItem.exampleJp ? (
+                <View
+                  style={[
+                    styles.exampleBox,
+                    { backgroundColor: palette.bg, borderColor: palette.border },
+                  ]}
+                >
+                  <View style={styles.exampleHeader}>
+                    <Text style={[styles.exampleLabel, { color: palette.inkMuted }]}>
+                      例文 · Example
+                    </Text>
+                    <Pressable
+                      onPress={() => void speakJapanese(currentItem.exampleJp ?? '')}
+                      hitSlop={8}
+                    >
+                      <Volume2 size={15} color={palette.inkMuted} />
+                    </Pressable>
+                  </View>
+                  <Text style={[styles.exampleJp, { color: palette.ink }]}>
+                    {currentItem.exampleJp}
+                  </Text>
+                  {currentItem.exampleReading ? (
+                    <Text style={[styles.exampleReading, { color: palette.inkMuted }]}>
+                      {currentItem.exampleReading}
+                    </Text>
+                  ) : null}
+                  {currentItem.exampleEn ? (
+                    <Text style={[styles.exampleEn, { color: palette.inkMuted }]}>
+                      {currentItem.exampleEn}
+                    </Text>
+                  ) : null}
+                </View>
+              ) : null}
+
+              {currentItem.allChars.length > 0 ? (
+                <View style={styles.charsRow}>
+                  <Text style={[styles.charsLabel, { color: palette.inkMuted }]}>
+                    Characters:
+                  </Text>
+                  {currentItem.allChars.map((ch, idx) => {
+                    const strokeCount = dataset.strokes[ch]?.strokeCount;
+                    return (
+                      <View
+                        key={`${ch}-${idx}`}
+                        style={[
+                          styles.charChip,
+                          { backgroundColor: palette.bg, borderColor: palette.border },
+                        ]}
+                      >
+                        <Text style={[styles.charGlyph, { color: palette.ink }]}>{ch}</Text>
+                        {strokeCount ? (
+                          <Text style={[styles.charCount, { color: palette.inkMuted }]}>
+                            {strokeCount}
+                            <Text style={{ fontFamily: FONTS.jpRegular }}>画</Text>
+                          </Text>
+                        ) : null}
+                      </View>
+                    );
+                  })}
                   <Pressable
-                    onPress={() => void speakJapanese(currentItem.exampleJp ?? '')}
-                    hitSlop={8}
+                    onPress={() =>
+                      router.push({ pathname: '/write', params: { itemId: currentItem.id } })
+                    }
+                    style={[styles.practiceLink, { borderColor: palette.borderStrong }]}
                   >
-                    <Volume2 size={15} color={palette.inkMuted} />
+                    <PenTool size={12} color={palette.ink} />
+                    <Text style={[styles.practiceLinkText, { color: palette.ink }]}>Write</Text>
                   </Pressable>
                 </View>
-                <Text style={[styles.exampleJp, { color: palette.ink }]}>
-                  {currentItem.exampleJp}
-                </Text>
-                {currentItem.exampleReading ? (
-                  <Text style={[styles.exampleReading, { color: palette.inkMuted }]}>
-                    {currentItem.exampleReading}
-                  </Text>
-                ) : null}
-                {currentItem.exampleEn ? (
-                  <Text style={[styles.exampleEn, { color: palette.inkMuted }]}>
-                    {currentItem.exampleEn}
-                  </Text>
-                ) : null}
-              </View>
-            ) : null}
+              ) : null}
 
-            {currentItem.allChars.length > 0 ? (
-              <View style={styles.charsRow}>
-                <Text style={[styles.charsLabel, { color: palette.inkMuted }]}>
-                  Characters:
-                </Text>
-                {currentItem.allChars.map((ch, idx) => {
-                  const strokeCount = dataset.strokes[ch]?.strokeCount;
-                  return (
-                    <View
-                      key={`${ch}-${idx}`}
-                      style={[
-                        styles.charChip,
-                        { backgroundColor: palette.bg, borderColor: palette.border },
-                      ]}
-                    >
-                      <Text style={[styles.charGlyph, { color: palette.ink }]}>{ch}</Text>
-                      {strokeCount ? (
-                        <Text style={[styles.charCount, { color: palette.inkMuted }]}>
-                          {strokeCount}
-                          <Text style={{ fontFamily: FONTS.jpRegular }}>画</Text>
-                        </Text>
-                      ) : null}
-                    </View>
-                  );
-                })}
-                <Pressable
-                  onPress={() =>
-                    router.push({ pathname: '/write', params: { itemId: currentItem.id } })
-                  }
-                  style={[styles.practiceLink, { borderColor: palette.borderStrong }]}
-                >
-                  <PenTool size={12} color={palette.ink} />
-                  <Text style={[styles.practiceLinkText, { color: palette.ink }]}>Write</Text>
-                </Pressable>
-              </View>
-            ) : null}
-
-            <RatingBar palette={palette} onRate={handleRate} disabled={submitting} />
-          </View>
-        ) : null}
+              <RatingBar palette={palette} onRate={handleRate} disabled={submitting} />
+            </View>
+          ) : null}
+        </View>
       </View>
     </ScrollView>
   );
@@ -378,15 +382,15 @@ const styles = StyleSheet.create({
   phaseTag: {
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 8,
+    borderRadius: 4,
   },
   phaseTagText: {
+    fontFamily: FONTS.sansMedium,
     fontSize: 12,
-    fontWeight: '700',
   },
   remaining: {
+    fontFamily: FONTS.sansMedium,
     fontSize: 13,
-    fontWeight: '600',
     fontVariant: ['tabular-nums'],
   },
   toggles: {
@@ -399,28 +403,33 @@ const styles = StyleSheet.create({
     gap: 5,
     paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: 8,
+    borderRadius: 4,
     borderWidth: 1,
   },
   chipText: {
+    fontFamily: FONTS.sansMedium,
     fontSize: 12,
-    fontWeight: '600',
   },
-  card: {
-    borderRadius: 16,
+  bookplateOuter: {
+    borderRadius: 5,
     borderWidth: 1,
+    padding: 5,
+  },
+  bookplateInner: {
+    borderRadius: 3,
+    borderWidth: StyleSheet.hairlineWidth,
     padding: 22,
     gap: 18,
   },
   promptArea: {
     alignItems: 'center',
-    gap: 14,
-    paddingVertical: 14,
+    gap: 16,
+    paddingVertical: 16,
   },
   surface: {
-    fontFamily: FONTS.jpRegular,
-    fontSize: 56,
-    lineHeight: 72,
+    fontFamily: FONTS.serifRegular,
+    fontSize: 60,
+    lineHeight: 78,
     textAlign: 'center',
   },
   audioBtn: {
@@ -429,21 +438,21 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: 999,
+    borderRadius: 4,
     borderWidth: 1,
   },
   audioText: {
+    fontFamily: FONTS.sansMedium,
     fontSize: 13,
-    fontWeight: '600',
   },
   revealBtn: {
     paddingVertical: 14,
-    borderRadius: 10,
+    borderRadius: 4,
     alignItems: 'center',
   },
   revealText: {
+    fontFamily: FONTS.sansMedium,
     fontSize: 15,
-    fontWeight: '700',
   },
   quizGrid: {
     gap: 10,
@@ -451,26 +460,24 @@ const styles = StyleSheet.create({
   choiceBtn: {
     paddingHorizontal: 14,
     paddingVertical: 13,
-    borderRadius: 10,
-    borderWidth: 1.5,
+    borderRadius: 4,
+    borderWidth: 1,
     gap: 3,
   },
   choiceMeaning: {
+    fontFamily: FONTS.sansMedium,
     fontSize: 15,
-    fontWeight: '600',
   },
   choiceReading: {
-    fontFamily: FONTS.jpRegular,
+    fontFamily: FONTS.serifRegular,
     fontSize: 13,
   },
   answerSection: {
-    borderTopWidth: 1,
-    paddingTop: 18,
     gap: 14,
   },
   quizVerdict: {
+    fontFamily: FONTS.sansMedium,
     fontSize: 13,
-    fontWeight: '700',
     textAlign: 'center',
   },
   readingRow: {
@@ -481,19 +488,20 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   reading: {
-    fontFamily: FONTS.jpSemiBold,
-    fontSize: 24,
+    fontFamily: FONTS.serifSemiBold,
+    fontSize: 25,
   },
   romaji: {
+    fontFamily: FONTS.sansRegular,
     fontSize: 15,
   },
   meaning: {
-    fontSize: 19,
-    fontWeight: '600',
+    fontFamily: FONTS.serifSemiBold,
+    fontSize: 20,
     textAlign: 'center',
   },
   exampleBox: {
-    borderRadius: 10,
+    borderRadius: 4,
     borderWidth: 1,
     padding: 13,
     gap: 4,
@@ -504,20 +512,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   exampleLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 0.7,
+    fontFamily: FONTS.sansMedium,
+    fontSize: 11,
   },
   exampleJp: {
-    fontFamily: FONTS.jpRegular,
+    fontFamily: FONTS.serifRegular,
     fontSize: 16,
-    lineHeight: 24,
+    lineHeight: 25,
   },
   exampleReading: {
-    fontFamily: FONTS.jpRegular,
+    fontFamily: FONTS.serifRegular,
     fontSize: 13,
   },
   exampleEn: {
+    fontFamily: FONTS.sansRegular,
     fontSize: 13,
   },
   charsRow: {
@@ -527,8 +535,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   charsLabel: {
+    fontFamily: FONTS.sansMedium,
     fontSize: 12,
-    fontWeight: '600',
   },
   charChip: {
     flexDirection: 'row',
@@ -536,7 +544,7 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 7,
+    borderRadius: 4,
     borderWidth: 1,
   },
   charGlyph: {
@@ -544,6 +552,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
   },
   charCount: {
+    fontFamily: FONTS.sansRegular,
     fontSize: 11,
     fontVariant: ['tabular-nums'],
   },
@@ -553,13 +562,13 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingHorizontal: 9,
     paddingVertical: 5,
-    borderRadius: 7,
+    borderRadius: 4,
     borderWidth: 1,
     marginLeft: 'auto',
   },
   practiceLinkText: {
+    fontFamily: FONTS.sansMedium,
     fontSize: 12,
-    fontWeight: '600',
   },
   emptyWrap: {
     flex: 1,
@@ -570,17 +579,18 @@ const styles = StyleSheet.create({
   emptyCard: {
     maxWidth: 420,
     width: '100%',
-    borderRadius: 16,
+    borderRadius: 5,
     borderWidth: 1,
     padding: 28,
     alignItems: 'center',
     gap: 12,
   },
   emptyTitle: {
-    fontSize: 20,
-    fontWeight: '700',
+    fontFamily: FONTS.serifBold,
+    fontSize: 21,
   },
   emptyBody: {
+    fontFamily: FONTS.sansRegular,
     fontSize: 14,
     textAlign: 'center',
     lineHeight: 20,
@@ -593,20 +603,20 @@ const styles = StyleSheet.create({
   primaryBtn: {
     paddingHorizontal: 16,
     paddingVertical: 10,
-    borderRadius: 9,
+    borderRadius: 4,
   },
   primaryBtnText: {
+    fontFamily: FONTS.sansMedium,
     fontSize: 14,
-    fontWeight: '600',
   },
   outlineBtn: {
     paddingHorizontal: 16,
     paddingVertical: 10,
-    borderRadius: 9,
+    borderRadius: 4,
     borderWidth: 1,
   },
   outlineBtnText: {
+    fontFamily: FONTS.sansMedium,
     fontSize: 14,
-    fontWeight: '600',
   },
 });

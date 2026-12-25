@@ -409,7 +409,7 @@ export default function WriteScreen(): React.JSX.Element {
             {!allTargetsDone && charIdx + 1 < targets.length ? (
               <Pressable
                 onPress={handleNextChar}
-                style={[styles.primaryBtn, { backgroundColor: palette.accent }]}
+                style={[styles.primaryBtn, { backgroundColor: palette.indigo }]}
               >
                 <Text style={[styles.primaryBtnText, { color: palette.accentInk }]}>
                   Next Character (
@@ -501,7 +501,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   card: {
-    borderRadius: 14,
+    borderRadius: 5,
     borderWidth: 1,
     padding: 18,
     gap: 14,
@@ -514,24 +514,24 @@ const styles = StyleSheet.create({
   phaseTag: {
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 8,
+    borderRadius: 4,
   },
   phaseTagText: {
+    fontFamily: FONTS.sansMedium,
     fontSize: 12,
-    fontWeight: '700',
   },
   queueText: {
+    fontFamily: FONTS.sansMedium,
     fontSize: 12,
-    fontWeight: '600',
     fontVariant: ['tabular-nums'],
   },
   backLink: {
+    fontFamily: FONTS.sansMedium,
     fontSize: 12,
-    fontWeight: '600',
   },
   meaning: {
-    fontSize: 22,
-    fontWeight: '700',
+    fontFamily: FONTS.serifBold,
+    fontSize: 24,
   },
   readingRow: {
     flexDirection: 'row',
@@ -547,7 +547,7 @@ const styles = StyleSheet.create({
   iconBtn: {
     width: 34,
     height: 34,
-    borderRadius: 999,
+    borderRadius: 4,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -562,7 +562,7 @@ const styles = StyleSheet.create({
   stepBox: {
     width: 44,
     height: 44,
-    borderRadius: 9,
+    borderRadius: 4,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
@@ -582,12 +582,12 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: 11,
     paddingVertical: 8,
-    borderRadius: 8,
+    borderRadius: 4,
     borderWidth: 1,
   },
   ctrlText: {
+    fontFamily: FONTS.sansMedium,
     fontSize: 12,
-    fontWeight: '600',
   },
   doneBanner: {
     borderTopWidth: 1,
@@ -602,15 +602,15 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   doneTitle: {
+    fontFamily: FONTS.sansMedium,
     fontSize: 14,
-    fontWeight: '700',
   },
   rateSection: {
     gap: 8,
   },
   ratePrompt: {
+    fontFamily: FONTS.sansRegular,
     fontSize: 12,
-    fontWeight: '500',
   },
   primaryBtn: {
     flexDirection: 'row',
@@ -619,11 +619,11 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingVertical: 11,
     paddingHorizontal: 16,
-    borderRadius: 9,
+    borderRadius: 4,
   },
   primaryBtnText: {
+    fontFamily: FONTS.sansMedium,
     fontSize: 14,
-    fontWeight: '600',
   },
   emptyWrap: {
     flex: 1,
@@ -634,17 +634,18 @@ const styles = StyleSheet.create({
   emptyCard: {
     maxWidth: 420,
     width: '100%',
-    borderRadius: 16,
+    borderRadius: 5,
     borderWidth: 1,
     padding: 28,
     alignItems: 'center',
     gap: 12,
   },
   emptyTitle: {
-    fontSize: 20,
-    fontWeight: '700',
+    fontFamily: FONTS.serifBold,
+    fontSize: 21,
   },
   emptyBody: {
+    fontFamily: FONTS.sansRegular,
     fontSize: 14,
     textAlign: 'center',
     lineHeight: 20,

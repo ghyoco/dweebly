@@ -91,15 +91,15 @@ export default function LibraryScreen(): React.JSX.Element {
             style={[
               styles.filterChip,
               {
-                backgroundColor: phaseFilter === 'all' ? palette.accentSoft : palette.surface,
-                borderColor: phaseFilter === 'all' ? palette.accent : palette.border,
+                backgroundColor: phaseFilter === 'all' ? palette.indigoSoft : palette.surface,
+                borderColor: phaseFilter === 'all' ? palette.indigo : palette.border,
               },
             ]}
           >
             <Text
               style={[
                 styles.filterText,
-                { color: phaseFilter === 'all' ? palette.accent : palette.ink },
+                { color: phaseFilter === 'all' ? palette.indigo : palette.ink },
               ]}
             >
               All ({dataset.items.length})
@@ -116,15 +116,15 @@ export default function LibraryScreen(): React.JSX.Element {
                 style={[
                   styles.filterChip,
                   {
-                    backgroundColor: active ? palette.accentSoft : palette.surface,
-                    borderColor: active ? palette.accent : palette.border,
+                    backgroundColor: active ? palette.indigoSoft : palette.surface,
+                    borderColor: active ? palette.indigo : palette.border,
                   },
                 ]}
               >
                 <Text
                   style={[
                     styles.filterText,
-                    { color: active ? palette.accent : palette.ink },
+                    { color: active ? palette.indigo : palette.ink },
                   ]}
                 >
                   {PHASE_META[phase].label} ({count})
@@ -324,7 +324,7 @@ export default function LibraryScreen(): React.JSX.Element {
                     setSelectedItem(null);
                     router.push({ pathname: '/write', params: { itemId: id } });
                   }}
-                  style={[styles.modalBtnPrimary, { backgroundColor: palette.accent }]}
+                  style={[styles.modalBtnPrimary, { backgroundColor: palette.indigo }]}
                 >
                   <PenTool size={15} color={palette.accentInk} />
                   <Text style={[styles.modalBtnPrimaryText, { color: palette.accentInk }]}>
@@ -358,12 +358,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: 4,
     paddingHorizontal: 12,
     height: 42,
   },
   searchInput: {
     flex: 1,
+    fontFamily: FONTS.sansRegular,
     fontSize: 14,
   },
   filterRow: {
@@ -373,12 +374,12 @@ const styles = StyleSheet.create({
   filterChip: {
     paddingHorizontal: 12,
     paddingVertical: 7,
-    borderRadius: 999,
+    borderRadius: 4,
     borderWidth: 1,
   },
   filterText: {
+    fontFamily: FONTS.sansMedium,
     fontSize: 12,
-    fontWeight: '600',
     fontVariant: ['tabular-nums'],
   },
   phaseBanner: {
@@ -386,13 +387,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: 4,
     paddingHorizontal: 12,
     paddingVertical: 8,
   },
   phaseBannerText: {
+    fontFamily: FONTS.sansMedium,
     fontSize: 12,
-    fontWeight: '600',
   },
   markPhaseBtn: {
     flexDirection: 'row',
@@ -400,12 +401,12 @@ const styles = StyleSheet.create({
     gap: 5,
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: 7,
+    borderRadius: 4,
     borderWidth: 1,
   },
   markPhaseText: {
+    fontFamily: FONTS.sansMedium,
     fontSize: 12,
-    fontWeight: '600',
   },
   listContent: {
     paddingHorizontal: 18,
@@ -421,12 +422,12 @@ const styles = StyleSheet.create({
     gap: 14,
     paddingHorizontal: 14,
     paddingVertical: 12,
-    borderRadius: 11,
+    borderRadius: 4,
     borderWidth: 1,
   },
   rowSurface: {
-    fontFamily: FONTS.jpRegular,
-    fontSize: 24,
+    fontFamily: FONTS.serifRegular,
+    fontSize: 25,
     minWidth: 56,
   },
   rowCenter: {
@@ -434,11 +435,11 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   rowMeaning: {
+    fontFamily: FONTS.sansMedium,
     fontSize: 15,
-    fontWeight: '600',
   },
   rowReading: {
-    fontFamily: FONTS.jpRegular,
+    fontFamily: FONTS.serifRegular,
     fontSize: 13,
   },
   rowRight: {
@@ -449,15 +450,15 @@ const styles = StyleSheet.create({
   statusBadge: {
     paddingHorizontal: 8,
     paddingVertical: 3,
-    borderRadius: 6,
+    borderRadius: 4,
   },
   statusText: {
+    fontFamily: FONTS.sansMedium,
     fontSize: 11,
-    fontWeight: '600',
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(18, 17, 15, 0.56)',
+    backgroundColor: 'rgba(18, 17, 15, 0.58)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 20,
@@ -465,7 +466,7 @@ const styles = StyleSheet.create({
   modalCard: {
     width: '100%',
     maxWidth: 440,
-    borderRadius: 16,
+    borderRadius: 5,
     borderWidth: 1,
     padding: 20,
     gap: 14,
@@ -476,16 +477,16 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
   },
   modalSurface: {
-    fontFamily: FONTS.jpSemiBold,
-    fontSize: 32,
+    fontFamily: FONTS.serifSemiBold,
+    fontSize: 34,
   },
   modalReading: {
-    fontFamily: FONTS.jpRegular,
+    fontFamily: FONTS.serifRegular,
     fontSize: 14,
   },
   modalMeaning: {
-    fontSize: 17,
-    fontWeight: '600',
+    fontFamily: FONTS.serifSemiBold,
+    fontSize: 18,
   },
   charTabs: {
     flexDirection: 'row',
@@ -494,7 +495,7 @@ const styles = StyleSheet.create({
   charTab: {
     width: 38,
     height: 38,
-    borderRadius: 8,
+    borderRadius: 4,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -504,16 +505,17 @@ const styles = StyleSheet.create({
     fontSize: 18,
   },
   exampleBox: {
-    borderRadius: 9,
+    borderRadius: 4,
     borderWidth: 1,
     padding: 10,
     gap: 3,
   },
   exampleJp: {
-    fontFamily: FONTS.jpRegular,
+    fontFamily: FONTS.serifRegular,
     fontSize: 14,
   },
   exampleEn: {
+    fontFamily: FONTS.sansRegular,
     fontSize: 12,
   },
   modalActions: {
@@ -527,12 +529,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     paddingVertical: 11,
-    borderRadius: 9,
+    borderRadius: 4,
     borderWidth: 1,
   },
   modalBtnOutlineText: {
+    fontFamily: FONTS.sansMedium,
     fontSize: 13,
-    fontWeight: '600',
   },
   modalBtnPrimary: {
     flex: 1,
@@ -541,10 +543,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     paddingVertical: 11,
-    borderRadius: 9,
+    borderRadius: 4,
   },
   modalBtnPrimaryText: {
+    fontFamily: FONTS.sansMedium,
     fontSize: 13,
-    fontWeight: '600',
   },
 });

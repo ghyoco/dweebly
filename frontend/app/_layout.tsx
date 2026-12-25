@@ -8,8 +8,20 @@ import {
   KleeOne_600SemiBold,
   useFonts,
 } from '@expo-google-fonts/klee-one';
+import {
+  ShipporiMincho_400Regular,
+  ShipporiMincho_600SemiBold,
+  ShipporiMincho_700Bold,
+} from '@expo-google-fonts/shippori-mincho';
+import {
+  ZenKakuGothicNew_400Regular,
+  ZenKakuGothicNew_500Medium,
+  ZenKakuGothicNew_700Bold,
+} from '@expo-google-fonts/zen-kaku-gothic-new';
+import { YujiSyuku_400Regular } from '@expo-google-fonts/yuji-syuku';
 import { BookOpen, Home, Layers, PenTool, Settings } from 'lucide-react-native';
 import { AppProvider, useApp } from '../src/state/AppContext';
+import { FONTS, WASHI_LIGHT } from '../src/theme/tokens';
 
 function TabsShell(): React.JSX.Element {
   const { palette, ready } = useApp();
@@ -33,7 +45,7 @@ function TabsShell(): React.JSX.Element {
           tabBarInactiveTintColor: palette.inkMuted,
           tabBarStyle: {
             backgroundColor: palette.surface,
-            borderTopColor: palette.border,
+            borderTopColor: palette.borderStrong,
             borderTopWidth: 1,
             height: 64 + insets.bottom,
             paddingBottom: Math.max(8, insets.bottom),
@@ -49,8 +61,8 @@ function TabsShell(): React.JSX.Element {
             justifyContent: 'center',
           },
           tabBarLabelStyle: {
+            fontFamily: FONTS.sansMedium,
             fontSize: 11,
-            fontWeight: '600',
             lineHeight: 14,
             marginTop: 2,
           },
@@ -101,14 +113,21 @@ function TabsShell(): React.JSX.Element {
 
 export default function RootLayout(): React.JSX.Element {
   const [fontsLoaded] = useFonts({
+    ShipporiMincho_400Regular,
+    ShipporiMincho_600SemiBold,
+    ShipporiMincho_700Bold,
+    ZenKakuGothicNew_400Regular,
+    ZenKakuGothicNew_500Medium,
+    ZenKakuGothicNew_700Bold,
+    YujiSyuku_400Regular,
     KleeOne_400Regular,
     KleeOne_600SemiBold,
   });
 
   if (!fontsLoaded) {
     return (
-      <View style={[styles.loading, { backgroundColor: '#F7F4EC' }]}>
-        <ActivityIndicator size="large" color="#C83E2B" />
+      <View style={[styles.loading, { backgroundColor: WASHI_LIGHT.bg }]}>
+        <ActivityIndicator size="large" color={WASHI_LIGHT.accent} />
       </View>
     );
   }

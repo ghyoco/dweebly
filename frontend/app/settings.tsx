@@ -13,6 +13,7 @@ import { Download, RefreshCw, Upload } from 'lucide-react-native';
 import { testSyncConnection } from '../src/storage/syncClient';
 import type { ThemePreference } from '../src/storage/types';
 import { useApp } from '../src/state/AppContext';
+import { FONTS } from '../src/theme/tokens';
 
 function StepperRow({
   label,
@@ -140,8 +141,8 @@ export default function SettingsScreen(): React.JSX.Element {
 
   const themes: { id: ThemePreference; label: string }[] = [
     { id: 'system', label: 'System' },
-    { id: 'light', label: 'Washi Light' },
-    { id: 'dark', label: 'Sumi Dark' },
+    { id: 'light', label: 'Washi Kinari' },
+    { id: 'dark', label: 'Sumi Urushi' },
   ];
 
   return (
@@ -149,7 +150,7 @@ export default function SettingsScreen(): React.JSX.Element {
       style={[styles.scroll, { backgroundColor: palette.bg }]}
       contentContainerStyle={styles.container}
     >
-      <Text style={[styles.heading, { color: palette.ink }]}>Settings</Text>
+      <Text style={[styles.heading, { color: palette.ink }]}>設定 · Settings</Text>
 
       <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
         <Text style={[styles.sectionTitle, { color: palette.ink }]}>Daily Study Limits</Text>
@@ -191,15 +192,15 @@ export default function SettingsScreen(): React.JSX.Element {
                 style={[
                   styles.segmentBtn,
                   {
-                    backgroundColor: active ? palette.accentSoft : palette.bg,
-                    borderColor: active ? palette.accent : palette.border,
+                    backgroundColor: active ? palette.indigoSoft : palette.bg,
+                    borderColor: active ? palette.indigo : palette.border,
                   },
                 ]}
               >
                 <Text
                   style={[
                     styles.segmentText,
-                    { color: active ? palette.accent : palette.ink },
+                    { color: active ? palette.indigo : palette.ink },
                   ]}
                 >
                   {t.label}
@@ -307,7 +308,7 @@ export default function SettingsScreen(): React.JSX.Element {
           onPress={() => void handleSaveAndSync()}
           style={[
             styles.primaryBtn,
-            { backgroundColor: palette.accent, opacity: busySync ? 0.65 : 1 },
+            { backgroundColor: palette.indigo, opacity: busySync ? 0.65 : 1 },
           ]}
         >
           <RefreshCw size={15} color={palette.accentInk} />
@@ -379,18 +380,18 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   heading: {
-    fontSize: 24,
-    fontWeight: '700',
+    fontFamily: FONTS.serifBold,
+    fontSize: 25,
   },
   card: {
-    borderRadius: 14,
+    borderRadius: 5,
     borderWidth: 1,
     padding: 18,
     gap: 14,
   },
   sectionTitle: {
-    fontSize: 16,
-    fontWeight: '700',
+    fontFamily: FONTS.serifBold,
+    fontSize: 17,
   },
   row: {
     flexDirection: 'row',
@@ -403,10 +404,11 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   rowLabel: {
+    fontFamily: FONTS.sansMedium,
     fontSize: 14,
-    fontWeight: '600',
   },
   rowHint: {
+    fontFamily: FONTS.sansRegular,
     fontSize: 12,
     lineHeight: 17,
   },
@@ -418,20 +420,20 @@ const styles = StyleSheet.create({
   stepBtn: {
     width: 32,
     height: 32,
-    borderRadius: 8,
+    borderRadius: 4,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   stepBtnText: {
+    fontFamily: FONTS.sansMedium,
     fontSize: 18,
-    fontWeight: '600',
   },
   stepVal: {
     minWidth: 28,
     textAlign: 'center',
-    fontSize: 15,
-    fontWeight: '700',
+    fontFamily: FONTS.serifBold,
+    fontSize: 16,
     fontVariant: ['tabular-nums'],
   },
   segmentRow: {
@@ -441,19 +443,20 @@ const styles = StyleSheet.create({
   segmentBtn: {
     flex: 1,
     paddingVertical: 10,
-    borderRadius: 9,
+    borderRadius: 4,
     borderWidth: 1,
     alignItems: 'center',
   },
   segmentText: {
+    fontFamily: FONTS.sansMedium,
     fontSize: 13,
-    fontWeight: '600',
   },
   input: {
     borderWidth: 1,
-    borderRadius: 9,
+    borderRadius: 4,
     paddingHorizontal: 12,
     paddingVertical: 10,
+    fontFamily: FONTS.sansRegular,
     fontSize: 14,
   },
   primaryBtn: {
@@ -462,11 +465,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
     paddingVertical: 11,
-    borderRadius: 9,
+    borderRadius: 4,
   },
   primaryBtnText: {
+    fontFamily: FONTS.sansMedium,
     fontSize: 14,
-    fontWeight: '600',
   },
   backupActions: {
     flexDirection: 'row',
@@ -479,22 +482,24 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     paddingVertical: 10,
-    borderRadius: 9,
+    borderRadius: 4,
     borderWidth: 1,
   },
   outlineBtnText: {
+    fontFamily: FONTS.sansMedium,
     fontSize: 13,
-    fontWeight: '600',
   },
   textarea: {
     borderWidth: 1,
-    borderRadius: 9,
+    borderRadius: 4,
     padding: 10,
     minHeight: 96,
     textAlignVertical: 'top',
+    fontFamily: FONTS.sansRegular,
     fontSize: 12,
   },
   feedbackText: {
+    fontFamily: FONTS.sansRegular,
     fontSize: 12,
     lineHeight: 17,
   },

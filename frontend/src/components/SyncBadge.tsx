@@ -1,7 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Cloud, CloudOff, RefreshCw } from 'lucide-react-native';
-import type { ThemePalette } from '../theme/tokens';
+import { FONTS, type ThemePalette } from '../theme/tokens';
 
 export type SyncBannerState = 'unconfigured' | 'idle' | 'syncing' | 'ok' | 'error';
 
@@ -62,7 +62,7 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: 999,
+    borderRadius: 4,
     borderWidth: 1,
     maxWidth: 190,
   },
@@ -71,7 +71,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   text: {
+    fontFamily: FONTS.sansMedium,
     fontSize: 12,
-    fontWeight: '600',
   },
 });

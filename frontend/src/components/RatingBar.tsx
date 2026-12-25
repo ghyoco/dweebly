@@ -18,7 +18,7 @@ export function RatingBar({
     accent: { bg: palette.accentSoft, fg: palette.accent, border: palette.accent },
     amber: { bg: palette.amberSoft, fg: palette.amber, border: palette.amber },
     sage: { bg: palette.sageSoft, fg: palette.sage, border: palette.sage },
-    ink: { bg: palette.surfaceAlt, fg: palette.ink, border: palette.borderStrong },
+    ink: { bg: palette.indigoSoft, fg: palette.indigo, border: palette.indigo },
   } as const;
 
   return (
@@ -59,16 +59,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 11,
-    borderRadius: 10,
+    borderRadius: 5,
     borderWidth: 1,
     gap: 2,
   },
   jp: {
-    fontFamily: FONTS.jpSemiBold,
-    fontSize: 16,
+    fontFamily: FONTS.brush,
+    fontSize: 18,
   },
   label: {
+    fontFamily: FONTS.sansMedium,
     fontSize: 12,
-    fontWeight: '600',
   },
 });

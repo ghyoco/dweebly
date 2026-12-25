@@ -14,6 +14,9 @@
   },
   "dependencies": {
     "@expo-google-fonts/klee-one": "^0.4.2",
+    "@expo-google-fonts/shippori-mincho": "^0.4.1",
+    "@expo-google-fonts/yuji-syuku": "^0.4.2",
+    "@expo-google-fonts/zen-kaku-gothic-new": "^0.4.2",
     "@expo/metro-runtime": "~5.0.5",
     "@shopify/react-native-skia": "v2.0.0-next.4",
     "expo": "~53.0.27",

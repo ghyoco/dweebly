@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
-import type { ThemePalette } from '../theme/tokens';
+import { FONTS, type ThemePalette } from '../theme/tokens';
 
 interface ProgressRingProps {
   completed: number;
@@ -18,7 +18,7 @@ export function ProgressRing({
   completed,
   target,
   size = 92,
-  strokeWidth = 7,
+  strokeWidth = 5.5,
   color,
   palette,
   label,
@@ -78,19 +78,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   count: {
-    fontSize: 20,
-    fontWeight: '700',
+    fontFamily: FONTS.serifBold,
+    fontSize: 22,
     fontVariant: ['tabular-nums'],
   },
   denom: {
+    fontFamily: FONTS.sansRegular,
     fontSize: 11,
     fontVariant: ['tabular-nums'],
   },
   label: {
-    fontSize: 14,
-    fontWeight: '600',
+    fontFamily: FONTS.serifSemiBold,
+    fontSize: 15,
   },
   sublabel: {
+    fontFamily: FONTS.sansRegular,
     fontSize: 12,
     fontVariant: ['tabular-nums'],
   },
