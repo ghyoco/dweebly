@@ -6,18 +6,150 @@ export interface SpeechResult {
   error?: string;
 }
 
-function pickJapaneseWebVoice(): SpeechSynthesisVoice | null {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
-  const voices = window.speechSynthesis.getVoices();
-  return (
-    voices.find((v) => v.lang.toLowerCase() === 'ja-jp') ??
-    voices.find((v) => v.lang.toLowerCase().startsWith('ja')) ??
-    null
-  );
+const NOVELTY_VOICES = [
+  'eddy',
+  'flo',
+  'grandma',
+  'grandpa',
+  'reed',
+  'rocko',
+  'sandy',
+  'shelley',
+];
+
+const PREFERRED_VOICES = [
+  'kyoko',
+  'o-ren',
+  'hattori',
+  'haruka',
+  'otoya',
+  'nanami',
+  'google 日本語',
+];
+
+// Retain active utterance at module scope so iOS Safari/WebKit does not GC it mid-speech.
+let activeUtterance: SpeechSynthesisUtterance | null = null;
+let cachedNativeVoiceId: string | null | undefined;
+
+function scoreJapaneseVoice(name: string, lang: string, localService?: boolean): number {
+  const lowerLang = lang.toLowerCase();
+  if (!lowerLang.startsWith('ja')) return -1;
+  const lowerName = name.toLowerCase();
+  if (NOVELTY_VOICES.some((bad) => lowerName.includes(bad))) return 1;
+
+  let score = lowerLang === 'ja-jp' ? 30 : 20;
+  if (
+    lowerName.includes('enhanced') ||
+    lowerName.includes('premium') ||
+    lowerName.includes('natural')
+  ) {
+    score += 40;
+  }
+  if (PREFERRED_VOICES.some((good) => lowerName.includes(good))) score += 25;
+  if (localService) score += 5;
+  return score;
+}
+
+function formatSpokenJapanese(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return '';
+  return /[。！？.!?]$/.test(trimmed) ? trimmed : `${trimmed}。`;
+}
+
+function defaultLearnerRate(text: string): number {
+  return text.length <= 4 ? 0.65 : 0.78;
+}
+
+function waitForWebVoices(synth: SpeechSynthesis): Promise<SpeechSynthesisVoice[]> {
+  const existing = synth.getVoices();
+  if (existing.length > 0) return Promise.resolve(existing);
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      synth.removeEventListener('voiceschanged', finish);
+      resolve(synth.getVoices());
+    };
+    synth.addEventListener('voiceschanged', finish);
+    setTimeout(finish, 250);
+  });
+}
+
+async function pickJapaneseWebVoice(synth: SpeechSynthesis): Promise<SpeechSynthesisVoice | null> {
+  const voices = await waitForWebVoices(synth);
+  let best: SpeechSynthesisVoice | null = null;
+  let bestScore = -1;
+  for (const voice of voices) {
+    const score = scoreJapaneseVoice(voice.name, voice.lang, voice.localService);
+    if (score > bestScore) {
+      bestScore = score;
+      best = voice;
+    }
+  }
+  return best;
+}
+
+async function pickNativeJapaneseVoice(): Promise<string | undefined> {
+  if (cachedNativeVoiceId !== undefined) return cachedNativeVoiceId ?? undefined;
+  try {
+    const voices = await Speech.getAvailableVoicesAsync();
+    let bestId: string | null = null;
+    let bestScore = -1;
+    for (const voice of voices) {
+      const score = scoreJapaneseVoice(voice.name, voice.language);
+      if (score > bestScore) {
+        bestScore = score;
+        bestId = voice.identifier;
+      }
+    }
+    cachedNativeVoiceId = bestId;
+    return bestId ?? undefined;
+  } catch (err) {
+    console.warn('[speech] getAvailableVoicesAsync failed:', err);
+    cachedNativeVoiceId = null;
+    return undefined;
+  }
+}
+
+async function speakWeb(spoken: string, rate: number): Promise<SpeechResult> {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    return { ok: false, error: 'Speech synthesis unavailable in this browser' };
+  }
+  try {
+    const synth = window.speechSynthesis;
+    if (synth.speaking || synth.pending) {
+      synth.cancel();
+      await new Promise((r) => setTimeout(r, 80));
+    }
+    if (synth.paused) synth.resume();
+
+    const utterance = new SpeechSynthesisUtterance(spoken);
+    utterance.lang = 'ja-JP';
+    utterance.rate = rate;
+    utterance.pitch = 1.0;
+    const voice = await pickJapaneseWebVoice(synth);
+    if (voice) utterance.voice = voice;
+
+    activeUtterance = utterance;
+    const clearRef = () => {
+      if (activeUtterance === utterance) activeUtterance = null;
+    };
+    utterance.onend = clearRef;
+    utterance.onerror = clearRef;
+    synth.speak(utterance);
+    return { ok: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Web speech failed';
+    console.warn('[speech] web error:', msg);
+    return { ok: false, error: msg };
+  }
 }
 
 export function stopSpeech(): void {
   try {
+    activeUtterance = null;
     if (Platform.OS === 'web') {
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
@@ -30,33 +162,23 @@ export function stopSpeech(): void {
   }
 }
 
-export async function speakJapanese(text: string, rate = 0.92): Promise<SpeechResult> {
+export async function speakJapanese(text: string, rate?: number): Promise<SpeechResult> {
   const cleaned = text.trim();
   if (!cleaned) return { ok: false, error: 'Nothing to speak' };
+  const spoken = formatSpokenJapanese(cleaned);
+  const resolvedRate = rate ?? defaultLearnerRate(cleaned);
 
-  if (Platform.OS === 'web') {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      return { ok: false, error: 'Speech synthesis unavailable in this browser' };
-    }
-    try {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(cleaned);
-      utterance.lang = 'ja-JP';
-      utterance.rate = rate;
-      const voice = pickJapaneseWebVoice();
-      if (voice) utterance.voice = voice;
-      window.speechSynthesis.speak(utterance);
-      return { ok: true };
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Web speech failed';
-      console.warn('[speech] web error:', msg);
-      return { ok: false, error: msg };
-    }
-  }
+  if (Platform.OS === 'web') return speakWeb(spoken, resolvedRate);
 
   try {
     await Speech.stop();
-    Speech.speak(cleaned, { language: 'ja-JP', rate, pitch: 1.0 });
+    const voice = await pickNativeJapaneseVoice();
+    Speech.speak(spoken, {
+      language: 'ja-JP',
+      rate: resolvedRate,
+      pitch: 1.0,
+      ...(voice ? { voice } : {}),
+    });
     return { ok: true };
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Native speech failed';

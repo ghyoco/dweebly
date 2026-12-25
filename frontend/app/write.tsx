@@ -25,6 +25,32 @@ import { RatingBar } from '../src/components/RatingBar';
 import { useApp } from '../src/state/AppContext';
 import { FONTS, PHASE_META } from '../src/theme/tokens';
 
+interface WriteSessionState {
+  key: string;
+  roundIdx: number;
+  completedRounds: number;
+  charIdx: number;
+  completedChars: boolean[];
+  autoAdvancePaused: boolean;
+  showOverlay: boolean;
+  ghostTrigger: number;
+  canvasResetKey: number;
+}
+
+function createSessionBase(key: string, targetCount: number): WriteSessionState {
+  return {
+    key,
+    roundIdx: 0,
+    completedRounds: 0,
+    charIdx: 0,
+    completedChars: Array.from({ length: targetCount }, () => false),
+    autoAdvancePaused: false,
+    showOverlay: false,
+    ghostTrigger: 0,
+    canvasResetKey: 0,
+  };
+}
+
 export default function WriteScreen(): React.JSX.Element {
   const router = useRouter();
   const params = useLocalSearchParams<{ itemId?: string }>();
@@ -45,74 +71,88 @@ export default function WriteScreen(): React.JSX.Element {
   );
   const currentItem = freeItem ?? writingQueue.queue[0];
   const isFreePractice = Boolean(freeItem);
+  const repsTarget = Math.max(1, settings.writingRepsPerItem);
 
   const targets = useMemo(() => {
     if (!currentItem) return [];
     return getWritingTargets(currentItem, masteredChars, settings.writeFullWord);
   }, [currentItem, masteredChars, settings.writeFullWord]);
 
-  const [session, setSession] = useState<{
-    key: string;
-    charIdx: number;
-    completedChars: boolean[];
-    showOverlay: boolean;
-    ghostTrigger: number;
-    canvasResetKey: number;
-  }>({
-    key: '',
-    charIdx: 0,
-    completedChars: [],
-    showOverlay: false,
-    ghostTrigger: 0,
-    canvasResetKey: 0,
-  });
+  const sessionKey = `${currentItem?.id ?? ''}:${settings.writeFullWord}:${repsTarget}:${targets.join('')}`;
+  const [session, setSession] = useState<WriteSessionState>(() =>
+    createSessionBase(sessionKey, targets.length),
+  );
   const [submitting, setSubmitting] = useState(false);
   const itemStartedAt = useRef<number>(0);
 
-  const sessionKey = `${currentItem?.id ?? ''}:${settings.writeFullWord}:${targets.join('')}`;
-  const isCurrentSession = session.key === sessionKey;
-  const charIdx = isCurrentSession ? session.charIdx : 0;
-  const completedChars = isCurrentSession
-    ? session.completedChars
-    : targets.map(() => false);
-  const showOverlay = isCurrentSession ? session.showOverlay : false;
-  const ghostTrigger = isCurrentSession ? session.ghostTrigger : 0;
-  const canvasResetKey = isCurrentSession ? session.canvasResetKey : 0;
+  const activeSession =
+    session.key === sessionKey ? session : createSessionBase(sessionKey, targets.length);
+  const {
+    roundIdx,
+    completedRounds,
+    charIdx,
+    completedChars,
+    autoAdvancePaused,
+    showOverlay,
+    ghostTrigger,
+    canvasResetKey,
+  } = activeSession;
+
+  const isCurrentCharDone = Boolean(completedChars[charIdx]);
+  const allRepsDone = completedRounds >= repsTarget;
 
   useEffect(() => {
     itemStartedAt.current = Date.now();
   }, [sessionKey]);
 
   const patchSession = (
-    updater: (prev: {
-      charIdx: number;
-      completedChars: boolean[];
-      showOverlay: boolean;
-      ghostTrigger: number;
-      canvasResetKey: number;
-    }) => Partial<{
-      charIdx: number;
-      completedChars: boolean[];
-      showOverlay: boolean;
-      ghostTrigger: number;
-      canvasResetKey: number;
-    }>,
+    updater: (prev: WriteSessionState) => Partial<WriteSessionState>,
   ) => {
     setSession((prev) => {
       const base =
-        prev.key === sessionKey
-          ? prev
-          : {
-              key: sessionKey,
-              charIdx: 0,
-              completedChars: targets.map(() => false),
-              showOverlay: false,
-              ghostTrigger: 0,
-              canvasResetKey: 0,
-            };
+        prev.key === sessionKey ? prev : createSessionBase(sessionKey, targets.length);
       return { ...base, ...updater(base), key: sessionKey };
     });
   };
+
+  useEffect(() => {
+    if (!currentItem || !isCurrentCharDone || allRepsDone || autoAdvancePaused) return;
+    const timer = setTimeout(() => {
+      patchSession((prev) => {
+        if (prev.charIdx + 1 < targets.length) {
+          return {
+            charIdx: prev.charIdx + 1,
+            showOverlay: false,
+            ghostTrigger: 0,
+            autoAdvancePaused: false,
+          };
+        }
+        if (prev.roundIdx + 1 < repsTarget) {
+          return {
+            roundIdx: prev.roundIdx + 1,
+            charIdx: 0,
+            completedChars: targets.map(() => false),
+            showOverlay: false,
+            ghostTrigger: 0,
+            autoAdvancePaused: false,
+          };
+        }
+        return {};
+      });
+    }, 900);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    allRepsDone,
+    autoAdvancePaused,
+    charIdx,
+    currentItem,
+    isCurrentCharDone,
+    repsTarget,
+    roundIdx,
+    sessionKey,
+    targets.length,
+  ]);
 
   const isSplit = width >= 768;
   const canvasSize = isSplit
@@ -151,25 +191,67 @@ export default function WriteScreen(): React.JSX.Element {
 
   const activeChar = targets[charIdx] ?? targets[0] ?? currentItem.surface[0] ?? '';
   const activeStrokes = dataset.strokes[activeChar];
-  const isCurrentCharDone = Boolean(completedChars[charIdx]);
-  const allTargetsDone = targets.length > 0 && completedChars.every(Boolean);
+  const hasNextChar = charIdx + 1 < targets.length;
+  const hasNextRep = roundIdx + 1 < repsTarget;
 
   const handleCharacterComplete = () => {
-    patchSession((prev) => ({
-      completedChars: prev.completedChars.map((done, idx) =>
+    patchSession((prev) => {
+      const nextCompleted = prev.completedChars.map((done, idx) =>
         idx === prev.charIdx ? true : done,
-      ),
-    }));
+      );
+      const roundDone = nextCompleted.length > 0 && nextCompleted.every(Boolean);
+      const nextCompletedRounds = roundDone
+        ? Math.max(prev.completedRounds, Math.min(repsTarget, prev.roundIdx + 1))
+        : prev.completedRounds;
+      return {
+        completedChars: nextCompleted,
+        completedRounds: nextCompletedRounds,
+      };
+    });
   };
 
-  const handleNextChar = () => {
-    if (charIdx + 1 < targets.length) {
+  const handleAdvanceNow = () => {
+    if (hasNextChar) {
       patchSession((prev) => ({
         charIdx: prev.charIdx + 1,
         showOverlay: false,
         ghostTrigger: 0,
+        autoAdvancePaused: false,
+      }));
+      return;
+    }
+    if (hasNextRep) {
+      patchSession((prev) => ({
+        roundIdx: prev.roundIdx + 1,
+        charIdx: 0,
+        completedChars: targets.map(() => false),
+        showOverlay: false,
+        ghostTrigger: 0,
+        autoAdvancePaused: false,
       }));
     }
+  };
+
+  const handleToggleOverlay = () => {
+    patchSession((prev) => {
+      const nextShow = !prev.showOverlay;
+      return {
+        showOverlay: nextShow,
+        autoAdvancePaused: nextShow ? true : prev.autoAdvancePaused,
+      };
+    });
+  };
+
+  const handleClearCurrent = () => {
+    patchSession((prev) => ({
+      completedChars: prev.completedChars.map((done, idx) =>
+        idx === prev.charIdx ? false : done,
+      ),
+      completedRounds: Math.min(prev.completedRounds, prev.roundIdx),
+      autoAdvancePaused: false,
+      showOverlay: false,
+      canvasResetKey: prev.canvasResetKey + 1,
+    }));
   };
 
   const handleRate = async (rating: Rating) => {
@@ -230,6 +312,55 @@ export default function WriteScreen(): React.JSX.Element {
           </Pressable>
         </View>
 
+        <View style={styles.repRow}>
+          <Text style={[styles.repLabel, { color: allRepsDone ? palette.sage : palette.ink }]}>
+            {allRepsDone
+              ? `稽古 · Completed ${repsTarget} / ${repsTarget}`
+              : `稽古 · Rep ${roundIdx + 1} / ${repsTarget}`}
+          </Text>
+          <View style={styles.repPips}>
+            {Array.from({ length: repsTarget }, (_, idx) => {
+              const isDone = idx < completedRounds;
+              const isActive = !allRepsDone && idx === roundIdx;
+              return (
+                <View
+                  key={idx}
+                  style={[
+                    styles.repPip,
+                    {
+                      backgroundColor: isDone
+                        ? palette.sageSoft
+                        : isActive
+                          ? palette.indigoSoft
+                          : palette.bg,
+                      borderColor: isDone
+                        ? palette.sage
+                        : isActive
+                          ? palette.indigo
+                          : palette.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.repPipText,
+                      {
+                        color: isDone
+                          ? palette.sage
+                          : isActive
+                            ? palette.indigo
+                            : palette.inkMuted,
+                      },
+                    ]}
+                  >
+                    {idx + 1}
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
+        </View>
+
         <View style={styles.stepperRow}>
           {targets.map((ch, idx) => {
             const isActive = idx === charIdx;
@@ -241,6 +372,7 @@ export default function WriteScreen(): React.JSX.Element {
                     patchSession(() => ({
                       charIdx: idx,
                       showOverlay: false,
+                      autoAdvancePaused: false,
                     }))
                   }
                   style={[
@@ -292,15 +424,7 @@ export default function WriteScreen(): React.JSX.Element {
           </Pressable>
 
           <Pressable
-            onPress={() =>
-              patchSession((prev) => ({
-                completedChars: prev.completedChars.map((done, idx) =>
-                  idx === prev.charIdx ? false : done,
-                ),
-                showOverlay: false,
-                canvasResetKey: prev.canvasResetKey + 1,
-              }))
-            }
+            onPress={handleClearCurrent}
             style={[styles.ctrlBtn, { borderColor: palette.borderStrong }]}
           >
             <RotateCcw size={14} color={palette.ink} />
@@ -381,11 +505,23 @@ export default function WriteScreen(): React.JSX.Element {
           <View style={[styles.doneBanner, { borderTopColor: palette.border }]}>
             <View style={styles.doneHeader}>
               <Text style={[styles.doneTitle, { color: palette.sage }]}>
-                Character <Text style={{ fontFamily: FONTS.jpSemiBold }}>{activeChar}</Text>{' '}
-                complete
+                {allRepsDone ? (
+                  <>
+                    All {repsTarget} / {repsTarget} reps complete
+                  </>
+                ) : hasNextChar ? (
+                  <>
+                    Character <Text style={{ fontFamily: FONTS.jpSemiBold }}>{activeChar}</Text>{' '}
+                    complete
+                  </>
+                ) : (
+                  <>
+                    Rep {roundIdx + 1} / {repsTarget} complete
+                  </>
+                )}
               </Text>
               <Pressable
-                onPress={() => patchSession((prev) => ({ showOverlay: !prev.showOverlay }))}
+                onPress={handleToggleOverlay}
                 style={[
                   styles.ctrlBtn,
                   {
@@ -406,20 +542,26 @@ export default function WriteScreen(): React.JSX.Element {
               </Pressable>
             </View>
 
-            {!allTargetsDone && charIdx + 1 < targets.length ? (
+            {!allRepsDone && (hasNextChar || hasNextRep) ? (
               <Pressable
-                onPress={handleNextChar}
+                onPress={handleAdvanceNow}
                 style={[styles.primaryBtn, { backgroundColor: palette.indigo }]}
               >
                 <Text style={[styles.primaryBtnText, { color: palette.indigoInk }]}>
-                  Next Character (
-                  <Text style={{ fontFamily: FONTS.jpSemiBold }}>{targets[charIdx + 1]}</Text>)
+                  {hasNextChar ? (
+                    <>
+                      Next Character (
+                      <Text style={{ fontFamily: FONTS.jpSemiBold }}>{targets[charIdx + 1]}</Text>)
+                    </>
+                  ) : (
+                    `Next Rep (${roundIdx + 2}/${repsTarget})`
+                  )}
                 </Text>
                 <ArrowRight size={15} color={palette.indigoInk} />
               </Pressable>
             ) : null}
 
-            {allTargetsDone ? (
+            {allRepsDone ? (
               <View style={styles.rateSection}>
                 <Text style={[styles.ratePrompt, { color: palette.inkMuted }]}>
                   Rate how easily you recalled{' '}
@@ -437,7 +579,7 @@ export default function WriteScreen(): React.JSX.Element {
   const canvasPanel = (
     <View style={styles.canvasColumn}>
       <PencilCanvas
-        key={`${currentItem.id}-${charIdx}-${canvasResetKey}`}
+        key={`${currentItem.id}-${roundIdx}-${charIdx}-${canvasResetKey}`}
         char={activeChar}
         strokes={activeStrokes}
         palette={palette}
@@ -551,6 +693,36 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  repRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  repLabel: {
+    fontFamily: FONTS.sansMedium,
+    fontSize: 12,
+    fontVariant: ['tabular-nums'],
+  },
+  repPips: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  repPip: {
+    width: 24,
+    height: 24,
+    borderRadius: 3,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  repPipText: {
+    fontFamily: FONTS.sansMedium,
+    fontSize: 11,
+    fontVariant: ['tabular-nums'],
   },
   stepperRow: {
     flexDirection: 'row',

@@ -178,6 +178,18 @@ export default function SettingsScreen(): React.JSX.Element {
           inkMuted={palette.inkMuted}
           border={palette.borderStrong}
         />
+        <StepperRow
+          label="Writing reps per item"
+          hint="Times to write each word or letter before rating"
+          value={settings.writingRepsPerItem}
+          min={1}
+          max={10}
+          step={1}
+          onChange={(v) => void updateSettings({ writingRepsPerItem: v })}
+          ink={palette.ink}
+          inkMuted={palette.inkMuted}
+          border={palette.borderStrong}
+        />
       </View>
 
       <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>

@@ -9,6 +9,7 @@ export interface UserSettings {
   leftHanded: boolean;
   pencilOnly: boolean;
   writeFullWord: boolean;
+  writingRepsPerItem: number;
   quizModeDefault: boolean;
   syncUrl: string;
   syncToken: string;
@@ -62,6 +63,7 @@ export function buildDefaultSettings(): UserSettings {
     leftHanded: false,
     pencilOnly: false,
     writeFullWord: false,
+    writingRepsPerItem: 5,
     quizModeDefault: false,
     syncUrl: '',
     syncToken: '',
@@ -74,9 +76,15 @@ export function buildDefaultSettings(): UserSettings {
 export function mergeWithDefaults(partial: Partial<UserSettings> | null): UserSettings {
   const defaults = buildDefaultSettings();
   if (!partial) return defaults;
+  const rawReps = partial.writingRepsPerItem ?? defaults.writingRepsPerItem;
+  const writingRepsPerItem = Math.max(
+    1,
+    Math.min(10, Number.isFinite(rawReps) ? Math.round(rawReps) : defaults.writingRepsPerItem),
+  );
   return {
     ...defaults,
     ...partial,
+    writingRepsPerItem,
     deviceId: partial.deviceId || defaults.deviceId,
   };
 }
