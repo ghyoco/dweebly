@@ -19,7 +19,11 @@ interface TestContext {
 
 const activeContexts: TestContext[] = [];
 
-async function startTestServer(syncApiToken = '', webDistDir?: string): Promise<TestContext> {
+async function startTestServer(
+  syncApiToken = '',
+  webDistDir?: string,
+  audioCacheDir?: string,
+): Promise<TestContext> {
   const tempDir = mkdtempSync(path.join(tmpdir(), 'japun-sync-test-'));
   const handle = createSyncServer({
     syncDbPath: path.join(tempDir, 'sync.sqlite'),
@@ -27,6 +31,7 @@ async function startTestServer(syncApiToken = '', webDistDir?: string): Promise<
     datasetSqlitePath: path.join(DATA_DIR, 'japun.sqlite'),
     syncApiToken,
     webDistDir,
+    audioCacheDir,
   });
   await new Promise<void>((resolve) => handle.server.listen(0, '127.0.0.1', resolve));
   const { port } = handle.server.address() as AddressInfo;
@@ -176,6 +181,32 @@ describe('Ubuntu sync server', () => {
       assert.equal(pullRes.status, 401);
     } finally {
       rmSync(webDir, { recursive: true, force: true });
+    }
+  });
+
+  it('serves cached padded MP3 neural TTS audio with byte-range support', async () => {
+    const audioDir = mkdtempSync(path.join(tmpdir(), 'japun-audio-test-'));
+    try {
+      const { baseUrl } = await startTestServer('', undefined, audioDir);
+      const badRes = await fetch(`${baseUrl}/audio?text=`);
+      assert.equal(badRes.status, 400);
+
+      const fullRes = await fetch(`${baseUrl}/audio?text=${encodeURIComponent('あ')}`);
+      assert.equal(fullRes.status, 200);
+      assert.equal(fullRes.headers.get('content-type'), 'audio/mpeg');
+      assert.equal(fullRes.headers.get('accept-ranges'), 'bytes');
+      const fullBuf = Buffer.from(await fullRes.arrayBuffer());
+      assert.ok(fullBuf.length > 1000, `Expected MP3 > 1000 bytes, got ${fullBuf.length}`);
+
+      const rangeRes = await fetch(`${baseUrl}/audio?text=${encodeURIComponent('あ')}`, {
+        headers: { Range: 'bytes=0-511' },
+      });
+      assert.equal(rangeRes.status, 206);
+      assert.equal(rangeRes.headers.get('content-range'), `bytes 0-511/${fullBuf.length}`);
+      const partBuf = Buffer.from(await rangeRes.arrayBuffer());
+      assert.equal(partBuf.length, 512);
+    } finally {
+      rmSync(audioDir, { recursive: true, force: true });
     }
   });
 });

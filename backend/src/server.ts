@@ -10,6 +10,7 @@ const DATA_DIR = path.join(BACKEND_ROOT, 'data');
 const port = Number(process.env.PORT ?? 8787);
 const host = process.env.HOST ?? '0.0.0.0';
 const webDistDir = process.env.WEB_DIST_DIR ?? path.resolve(BACKEND_ROOT, '../frontend/dist');
+const audioCacheDir = process.env.AUDIO_CACHE_DIR ?? path.join(DATA_DIR, 'audio-cache');
 
 const handle = createSyncServer({
   syncDbPath: process.env.SYNC_DB_PATH ?? path.join(DATA_DIR, 'sync.sqlite'),
@@ -17,6 +18,7 @@ const handle = createSyncServer({
   datasetSqlitePath: process.env.DATASET_SQLITE_PATH ?? path.join(DATA_DIR, 'japun.sqlite'),
   syncApiToken: process.env.SYNC_API_TOKEN ?? '',
   webDistDir,
+  audioCacheDir,
 });
 
 handle.server.listen(port, host, () => {

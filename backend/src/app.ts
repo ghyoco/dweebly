@@ -10,6 +10,7 @@ import {
   readDatasetStats,
 } from './db.ts';
 import { tryServeStaticWeb } from './staticWeb.ts';
+import { handleTtsAudio } from './ttsAudio.ts';
 import { parsePushPayload, parseSinceSeq } from './validation.ts';
 
 export interface SyncServerConfig {
@@ -18,6 +19,7 @@ export interface SyncServerConfig {
   datasetSqlitePath: string;
   syncApiToken?: string;
   webDistDir?: string;
+  audioCacheDir?: string;
 }
 
 export interface SyncServerHandle {
@@ -139,6 +141,9 @@ async function dispatchRoute(
   }
   if (req.method === 'GET' && url.pathname === '/sync/pull') {
     return handleSyncPull(url, res, db);
+  }
+  if (req.method === 'GET' && url.pathname === '/audio') {
+    return handleTtsAudio(req, res, url, config.audioCacheDir);
   }
   if (req.method === 'GET' && tryServeStaticWeb(url.pathname, res, config.webDistDir)) {
     return;

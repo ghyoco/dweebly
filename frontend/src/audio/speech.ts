@@ -29,6 +29,7 @@ const PREFERRED_VOICES = [
 
 // Retain active utterance at module scope so iOS Safari/WebKit does not GC it mid-speech.
 let activeUtterance: SpeechSynthesisUtterance | null = null;
+let webAudioEl: HTMLAudioElement | null = null;
 let cachedNativeVoiceId: string | null | undefined;
 
 function scoreJapaneseVoice(name: string, lang: string, localService?: boolean): number {
@@ -113,7 +114,7 @@ async function pickNativeJapaneseVoice(): Promise<string | undefined> {
   }
 }
 
-async function speakWeb(spoken: string, rate: number): Promise<SpeechResult> {
+async function speakWebSynthesis(spoken: string, rate: number): Promise<SpeechResult> {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
     return { ok: false, error: 'Speech synthesis unavailable in this browser' };
   }
@@ -147,10 +148,35 @@ async function speakWeb(spoken: string, rate: number): Promise<SpeechResult> {
   }
 }
 
+async function speakWebAudio(text: string): Promise<SpeechResult> {
+  if (typeof window === 'undefined' || typeof Audio === 'undefined') {
+    return { ok: false, error: 'HTMLAudioElement unavailable' };
+  }
+  try {
+    if (!webAudioEl) {
+      webAudioEl = new Audio();
+      webAudioEl.preload = 'auto';
+    }
+    webAudioEl.pause();
+    webAudioEl.src = `${window.location.origin}/audio?text=${encodeURIComponent(text)}`;
+    webAudioEl.currentTime = 0;
+    await webAudioEl.play();
+    return { ok: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Neural audio playback failed';
+    console.warn('[speech] neural audio failed, falling back:', msg);
+    return { ok: false, error: msg };
+  }
+}
+
 export function stopSpeech(): void {
   try {
     activeUtterance = null;
     if (Platform.OS === 'web') {
+      if (webAudioEl) {
+        webAudioEl.pause();
+        webAudioEl.currentTime = 0;
+      }
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
       }
@@ -168,7 +194,11 @@ export async function speakJapanese(text: string, rate?: number): Promise<Speech
   const spoken = formatSpokenJapanese(cleaned);
   const resolvedRate = rate ?? defaultLearnerRate(cleaned);
 
-  if (Platform.OS === 'web') return speakWeb(spoken, resolvedRate);
+  if (Platform.OS === 'web') {
+    const neural = await speakWebAudio(cleaned);
+    if (neural.ok) return neural;
+    return speakWebSynthesis(spoken, resolvedRate);
+  }
 
   try {
     await Speech.stop();

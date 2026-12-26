@@ -9,3 +9,4 @@ dist/
 backend/.cache/
 backend/data/sync.sqlite
 backend/data/sync.sqlite-*
+backend/data/audio-cache/

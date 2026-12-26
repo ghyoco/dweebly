@@ -7,7 +7,7 @@
     "start": "expo start",
     "ios": "expo run:ios",
     "web": "expo start --web",
-    "build:web": "expo export --platform web",
+    "build:web": "expo export --platform web && node scripts/inject-web-head.mjs",
     "sync:dataset": "node scripts/sync-dataset.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint"
