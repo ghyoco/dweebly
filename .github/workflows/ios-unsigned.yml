@@ -30,11 +30,11 @@ jobs:
 
       - name: Generate native iOS project
         working-directory: frontend
-        run: npx expo prebuild --platform ios --clean --non-interactive
+        run: npx expo prebuild --platform ios --clean --non-interactive --no-install
 
       - name: Install CocoaPods
         working-directory: frontend/ios
-        run: pod install --repo-update
+        run: pod install
 
       - name: Build unsigned Release app
         working-directory: frontend
@@ -44,6 +44,7 @@ jobs:
             -scheme Japun \
             -configuration Release \
             -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \

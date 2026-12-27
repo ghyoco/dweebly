@@ -37,7 +37,8 @@
       "expo-router",
       "expo-font",
       "expo-sqlite",
-      "expo-asset"
+      "expo-asset",
+      "./plugins/withXcode26FmtFix"
     ],
     "experiments": {
       "typedRoutes": true
