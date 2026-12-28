@@ -23,7 +23,14 @@ import {
   SkipForward,
   Volume2,
 } from 'lucide-react-native';
-import { cardKey, getWritingTargets, type LearningItem, type Rating } from '../src/engine';
+import {
+  canAnswerInHiragana,
+  cardKey,
+  getAnswerChars,
+  getWritingTargets,
+  type LearningItem,
+  type Rating,
+} from '../src/engine';
 import { speakJapanese, stopSpeech } from '../src/audio/speech';
 import { PencilCanvas } from '../src/components/PencilCanvas';
 import { RatingBar } from '../src/components/RatingBar';
@@ -239,6 +246,8 @@ function WriteControlBar({
   isSplit,
   pencilOnly,
   writeFullWord,
+  canUseHiragana,
+  useHiragana,
   leftHanded,
   autoAdvanceEnabled,
   palette,
@@ -249,12 +258,15 @@ function WriteControlBar({
   onToggleAutoNext,
   onTogglePencilOnly,
   onToggleFullWord,
+  onToggleHiragana,
   onToggleLeftHanded,
 }: {
   itemPhase: LearningItem['phase'];
   isSplit: boolean;
   pencilOnly: boolean;
   writeFullWord: boolean;
+  canUseHiragana: boolean;
+  useHiragana: boolean;
   leftHanded: boolean;
   autoAdvanceEnabled: boolean;
   palette: ThemePalette;
@@ -265,9 +277,10 @@ function WriteControlBar({
   onToggleAutoNext: () => void;
   onTogglePencilOnly: () => void;
   onToggleFullWord: () => void;
+  onToggleHiragana: () => void;
   onToggleLeftHanded: () => void;
 }): React.JSX.Element {
-  const showFullWord = itemPhase !== 'hiragana' && itemPhase !== 'katakana';
+  const showFullWord = itemPhase !== 'hiragana' && itemPhase !== 'katakana' && !useHiragana;
   return (
     <View style={styles.controlsGrid}>
       <ShinkaiPressable
@@ -354,6 +367,24 @@ function WriteControlBar({
           </Text>
         </ShinkaiPressable>
       ) : null}
+      {canUseHiragana ? (
+        <ShinkaiPressable
+          onPress={onToggleHiragana}
+          accessibilityState={{ selected: useHiragana }}
+          accessibilityHint="Practice writing this word in hiragana instead of kanji"
+          style={[
+            styles.ctrlBtn,
+            {
+              borderColor: useHiragana ? palette.primary : palette.borderStrong,
+              backgroundColor: useHiragana ? palette.primarySoft : palette.surface,
+            },
+          ]}
+        >
+          <Text style={[styles.ctrlText, { color: useHiragana ? palette.primary : palette.ink }]}>
+            Hiragana
+          </Text>
+        </ShinkaiPressable>
+      ) : null}
       {isSplit ? (
         <ShinkaiPressable
           onPress={onToggleLeftHanded}
@@ -383,6 +414,7 @@ function WriteControlBar({
 
 function CompletionBanner({
   item,
+  useHiragana,
   activeChar,
   nextChar,
   repsTarget,
@@ -400,6 +432,7 @@ function CompletionBanner({
   onRate,
 }: {
   item: LearningItem;
+  useHiragana: boolean;
   activeChar: string;
   nextChar: string | undefined;
   repsTarget: number;
@@ -487,7 +520,7 @@ function CompletionBanner({
           <Text style={[styles.ratePrompt, { color: palette.inkMuted }]}>
             Rate how easily you recalled{' '}
             <Text style={styles.jpRegularInline} {...JA_TEXT_PROPS}>
-              {item.surface}
+              {useHiragana ? item.reading : item.surface}
             </Text>
           </Text>
           <RatingBar itemId={item.id} mode="writing" palette={palette} onRate={onRate} disabled={submitting} />
@@ -507,6 +540,7 @@ function CompletionBanner({
 
 function PromptHeaderBlock({
   item,
+  useHiragana,
   isFreePractice,
   remaining,
   palette,
@@ -514,6 +548,7 @@ function PromptHeaderBlock({
   onBackToQueue,
 }: {
   item: LearningItem;
+  useHiragana: boolean;
   isFreePractice: boolean;
   remaining: number;
   palette: ThemePalette;
@@ -534,6 +569,16 @@ function PromptHeaderBlock({
             {isFreePractice ? 'Free practice' : PHASE_META[item.phase].label}
           </Text>
         </View>
+        {useHiragana ? (
+          <View
+            style={[
+              styles.phaseTag,
+              { backgroundColor: palette.accentSoft, borderColor: palette.border },
+            ]}
+          >
+            <Text style={[styles.phaseTagText, { color: palette.accent }]}>Hiragana</Text>
+          </View>
+        ) : null}
         {!isFreePractice && (
           <Text style={[styles.queueText, { color: palette.inkMuted }]}>{remaining} left</Text>
         )}
@@ -610,16 +655,27 @@ export default function WriteScreen(): React.JSX.Element {
   const isFreePractice = Boolean(freeItem);
   const repsTarget = Math.max(1, settings.writingRepsPerItem);
 
+  const [writeHiragana, setWriteHiragana] = useState(false);
+  const canUseHiragana = Boolean(
+    currentItem &&
+    currentItem.phase !== 'hiragana' &&
+    currentItem.phase !== 'katakana' &&
+    currentItem.surface !== currentItem.reading &&
+    canAnswerInHiragana(currentItem, dataset.strokes),
+  );
+  const useHiragana = writeHiragana && canUseHiragana;
+
   const targets = useMemo(() => {
     if (!currentItem) return [];
+    if (useHiragana) return getAnswerChars(currentItem, 'hiragana', dataset.strokes);
     return getWritingTargets(currentItem, masteredChars, settings.writeFullWord);
-  }, [currentItem, masteredChars, settings.writeFullWord]);
+  }, [currentItem, dataset.strokes, masteredChars, settings.writeFullWord, useHiragana]);
 
   // A successful free practice rating is saved before the router returns to the daily queue.
   const [freeAttempt, setFreeAttempt] = useState(0);
   const dailyAttempt = currentItem ? cardStates.get(cardKey(currentItem.id, 'writing'))?.reps ?? 0 : 0;
   const promptKey = `${currentItem?.id ?? ''}:${isFreePractice ? 'free-' + freeAttempt : dailyAttempt}`;
-  const sessionKey = `${promptKey}:${settings.writeFullWord}:${repsTarget}:${targets.join('')}`;
+  const sessionKey = `${promptKey}:${settings.writeFullWord}:${useHiragana}:${repsTarget}:${targets.join('')}`;
   useWritingSound(promptKey, currentItem?.reading);
   const [session, setSession] = useState<WriteSessionState>(() =>
     createSessionBase(sessionKey, targets.length),
@@ -759,6 +815,8 @@ export default function WriteScreen(): React.JSX.Element {
       isSplit={isSplit}
       pencilOnly={settings.pencilOnly}
       writeFullWord={settings.writeFullWord}
+      canUseHiragana={canUseHiragana}
+      useHiragana={useHiragana}
       leftHanded={settings.leftHanded}
       autoAdvanceEnabled={autoAdvanceEnabled}
       palette={palette}
@@ -769,6 +827,7 @@ export default function WriteScreen(): React.JSX.Element {
       onToggleAutoNext={() => setAutoAdvancePref(!autoAdvanceEnabled)}
       onTogglePencilOnly={() => void updateSettings({ pencilOnly: !settings.pencilOnly })}
       onToggleFullWord={() => void updateSettings({ writeFullWord: !settings.writeFullWord })}
+      onToggleHiragana={() => setWriteHiragana((prev) => !prev)}
       onToggleLeftHanded={() => void updateSettings({ leftHanded: !settings.leftHanded })}
     />
   );
@@ -776,6 +835,7 @@ export default function WriteScreen(): React.JSX.Element {
   const doneBannerNode = isCurrentCharDone ? (
     <CompletionBanner
       item={currentItem}
+      useHiragana={useHiragana}
       activeChar={activeChar}
       nextChar={targets[charIdx + 1]}
       repsTarget={repsTarget}
@@ -836,6 +896,7 @@ export default function WriteScreen(): React.JSX.Element {
                 <Image source={scenes.writing} style={styles.writeArt} />
                 <PromptHeaderBlock
                   item={currentItem}
+                  useHiragana={useHiragana}
                   isFreePractice={isFreePractice}
                   remaining={writingQueue.queue.length}
                   palette={palette}
@@ -875,6 +936,7 @@ export default function WriteScreen(): React.JSX.Element {
             >
               <PromptHeaderBlock
                 item={currentItem}
+                useHiragana={useHiragana}
                 isFreePractice={isFreePractice}
                 remaining={writingQueue.queue.length}
                 palette={palette}
@@ -1170,7 +1232,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    minHeight: 43,
+    minHeight: 44,
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 8,
