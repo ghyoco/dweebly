@@ -23,6 +23,7 @@ function collectRequiredChars(items: readonly LearningItem[]): Set<string> {
   for (const item of items) {
     for (const ch of item.targetChars) chars.add(ch);
     for (const ch of item.allChars) chars.add(ch);
+    for (const ch of item.reading) chars.add(ch);
   }
   return chars;
 }

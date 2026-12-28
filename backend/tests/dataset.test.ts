@@ -71,10 +71,10 @@ describe('Offline dataset integrity', () => {
     }
   });
 
-  it('has real KanjiVG strokes for 100% of targetChars and allChars', () => {
+  it('has real KanjiVG strokes for 100% of targetChars, allChars, and reading chars', () => {
     const bundle = loadWebBundle();
     for (const item of bundle.items) {
-      for (const ch of [...item.targetChars, ...item.allChars]) {
+      for (const ch of [...item.targetChars, ...item.allChars, ...item.reading]) {
         const entry = bundle.strokes[ch];
         assert.ok(entry, `missing stroke data for ${ch} in ${item.id}`);
         assert.equal(entry.char, ch);
@@ -87,6 +87,9 @@ describe('Offline dataset integrity', () => {
       }
     }
     assert.equal(bundle.strokes['あ']?.strokeCount, 3);
+    assert.equal(bundle.strokes['ゃ']?.strokeCount, 3);
+    assert.equal(bundle.strokes['ゅ']?.strokeCount, 2);
+    assert.equal(bundle.strokes['ょ']?.strokeCount, 2);
     assert.equal(bundle.strokes['日']?.strokeCount, 4);
     assert.equal(bundle.strokes['本']?.strokeCount, 5);
     assert.equal(bundle.strokes['食']?.strokeCount, 9);

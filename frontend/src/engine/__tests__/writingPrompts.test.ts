@@ -2,6 +2,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import type { DatasetBundle } from '../../storage/types';
+import {
+  buildWordFurigana,
+  canAnswerInHiragana,
+  getAnswerChars,
+  type WritingScript,
+} from '../index';
 import { sentenceRomaji } from '../sentenceRomaji';
 import { createWritingDeck } from '../writingPrompts';
 
@@ -76,5 +82,67 @@ describe('Unlimited writing', () => {
     const repeated = { ...water, exampleJp: '水と水です。' };
     const prompt = createWritingDeck({ ...dataset, items: [repeated, money] })('sentence');
     assert.equal(prompt.item, money);
+  });
+
+  it('attaches answerFurigana and sentenceFurigana to word and sentence prompts', () => {
+    const school = items.find((i) => i.surface === '学校')!;
+    const eat = items.find((i) => i.surface === '食べる')!;
+    const drawSchool = createWritingDeck({ ...dataset, items: [school] });
+    const drawEat = createWritingDeck({ ...dataset, items: [eat] });
+
+    const wordPrompt = drawEat('word');
+    assert.equal(wordPrompt.kind, 'word');
+    assert.deepEqual(wordPrompt.answerFurigana, [
+      { text: '食', reading: 'た' },
+      { text: 'べる' },
+    ]);
+
+    const sentencePrompt = drawSchool('sentence');
+    assert.equal(sentencePrompt.kind, 'sentence');
+    assert.deepEqual(sentencePrompt.answerFurigana, [{ text: '学校', reading: 'がっこう' }]);
+    assert.deepEqual(sentencePrompt.sentenceFurigana.before, [{ text: '毎日', reading: 'まいにち' }]);
+    assert.deepEqual(sentencePrompt.sentenceFurigana.answer, [{ text: '学校', reading: 'がっこう' }]);
+    assert.deepEqual(sentencePrompt.sentenceFurigana.after, [
+      { text: 'へ' },
+      { text: '行', reading: 'い' },
+      { text: 'きます。' },
+    ]);
+
+    for (const item of items.filter((i) => i.jlpt && sentenceRomaji[i.surface])) {
+      const prompt = createWritingDeck({ ...dataset, items: [item] })('sentence');
+      assert.equal(prompt.kind, 'sentence');
+      assert.deepEqual(prompt.answerFurigana, buildWordFurigana(item.surface, item.reading));
+      const rebuilt = [
+        ...prompt.sentenceFurigana.before,
+        ...prompt.sentenceFurigana.answer,
+        ...prompt.sentenceFurigana.after,
+      ].map((s) => s.text).join('');
+      assert.equal(rebuilt, item.exampleJp);
+    }
+  });
+
+  it('supports hiragana answering across all bundled JLPT items and handles missing strokes cleanly', () => {
+    const jlptItems = items.filter((i) => i.jlpt);
+    assert.ok(jlptItems.length >= 430);
+    for (const item of jlptItems) {
+      assert.equal(canAnswerInHiragana(item, dataset.strokes), true, `${item.id} (${item.reading})`);
+      assert.deepEqual(getAnswerChars(item, 'hiragana', dataset.strokes), [...item.reading]);
+      assert.deepEqual(getAnswerChars(item, 'kanji', dataset.strokes), [...item.surface]);
+    }
+
+    const yoonWord = items.find((i) => i.reading.includes('ょ'))!;
+    assert.equal(canAnswerInHiragana(yoonWord, dataset.strokes), true);
+    const strokesWithoutSmallYo = { ...dataset.strokes };
+    delete strokesWithoutSmallYo['ょ'];
+    assert.equal(canAnswerInHiragana(yoonWord, strokesWithoutSmallYo), false);
+    assert.deepEqual(getAnswerChars(yoonWord, 'hiragana', strokesWithoutSmallYo), [...yoonWord.surface]);
+
+    const katakanaItem = items.find((i) => i.phase === 'katakana')!;
+    assert.equal(canAnswerInHiragana(katakanaItem, dataset.strokes), false);
+    const script: WritingScript = 'hiragana';
+    assert.deepEqual(getAnswerChars(katakanaItem, script, dataset.strokes), [...katakanaItem.surface]);
+
+    const emptyReading = { ...yoonWord, reading: '' };
+    assert.equal(canAnswerInHiragana(emptyReading, dataset.strokes), false);
   });
 });

@@ -1,17 +1,34 @@
 import type { DatasetBundle } from '../storage/types';
+import {
+  buildSentenceFurigana,
+  buildWordFurigana,
+  type FuriganaSegment,
+  type SentenceFurigana,
+} from './furigana';
 import { sentenceRomaji } from './sentenceRomaji';
-import type { LearningItem } from './types';
+import type { CharacterStrokes, LearningItem } from './types';
 
 export type WritingMode = 'mixed' | 'word' | 'sentence';
+export type WritingScript = 'kanji' | 'hiragana';
 
 export interface SentencePrompt {
   item: LearningItem;
   kind: 'sentence';
   sentence: string;
   sentenceRomaji: string;
+  sentenceFurigana: SentenceFurigana;
+  answerFurigana: FuriganaSegment[];
 }
 
-export type WritingPrompt = SentencePrompt | { kind: 'word'; item: LearningItem };
+export interface WordPrompt {
+  item: LearningItem;
+  kind: 'word';
+  answerFurigana: FuriganaSegment[];
+}
+
+export type WritingPrompt = SentencePrompt | WordPrompt;
+
+const HIRAGANA_ONLY = /^[\u3041-\u3096][\u3041-\u3096ー]*$/;
 
 // The bundled readings omit the apostrophe separating ん from a following vowel.
 const readingHints: Readonly<Record<string, string>> = { げんいん: "gen'in", はんえい: "han'ei" };
@@ -21,17 +38,41 @@ function clarifyReading(item: LearningItem): LearningItem {
   return romaji ? { ...item, romaji } : item;
 }
 
+export function canAnswerInHiragana(
+  item: LearningItem,
+  strokes: Readonly<Record<string, CharacterStrokes>>,
+): boolean {
+  const { reading, surface } = item;
+  if (!reading) return false;
+  if (reading === surface && !HIRAGANA_ONLY.test(reading)) return false;
+  return [...reading].every((ch) => Boolean(strokes[ch]?.paths.length));
+}
+
+export function getAnswerChars(
+  item: LearningItem,
+  script: WritingScript,
+  strokes: Readonly<Record<string, CharacterStrokes>>,
+): string[] {
+  if (script === 'hiragana' && canAnswerInHiragana(item, strokes)) {
+    return [...item.reading];
+  }
+  return [...item.surface];
+}
+
 function blankSentence(item: LearningItem): SentencePrompt[] {
   const { surface, reading, exampleJp, exampleEn, exampleReading } = item;
   const romaji = sentenceRomaji[surface];
   // Inflected or repeated words can move the blank or give the answer away.
   if (!romaji || !exampleEn) return [];
   if (exampleJp?.split(surface).length !== 2 || exampleReading?.split(reading).length !== 2) return [];
+  const sentenceFurigana = buildSentenceFurigana(exampleJp, exampleReading, surface, reading);
   return [{
     item,
     kind: 'sentence',
     sentence: exampleJp.replace(surface, '___'),
     sentenceRomaji: romaji,
+    sentenceFurigana,
+    answerFurigana: sentenceFurigana.answer,
   }];
 }
 
@@ -40,7 +81,11 @@ export function createWritingDeck({ items, strokes }: DatasetBundle) {
     item.jlpt && item.surface && [...item.surface].every((c) => strokes[c]?.paths.length),
   ).map(clarifyReading);
   const deck = {
-    word: words.map((item): WritingPrompt => ({ item, kind: 'word' })),
+    word: words.map((item): WordPrompt => ({
+      item,
+      kind: 'word',
+      answerFurigana: buildWordFurigana(item.surface, item.reading),
+    })),
     sentence: words.flatMap(blankSentence),
   };
 

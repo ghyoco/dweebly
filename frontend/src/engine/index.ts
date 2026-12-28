@@ -50,3 +50,15 @@ export {
 } from './fsrs';
 
 export { getWritingTargets } from './wordTargets';
+
+export type { FuriganaSegment, SentenceFurigana } from './furigana';
+export { buildWordFurigana, buildSentenceFurigana } from './furigana';
+
+export type {
+  WritingMode,
+  WritingScript,
+  SentencePrompt,
+  WordPrompt,
+  WritingPrompt,
+} from './writingPrompts';
+export { createWritingDeck, canAnswerInHiragana, getAnswerChars } from './writingPrompts';
