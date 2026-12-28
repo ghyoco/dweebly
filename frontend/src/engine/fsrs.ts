@@ -234,12 +234,9 @@ export function replayEvents(events: readonly ReviewEvent[]): Map<string, CardSt
   return states;
 }
 
-// shortcut: UTC day boundaries, upgrade to user timezone offset if travel-safe streaks needed
-function utcDayKey(date: Date): string {
-  const y = date.getUTCFullYear();
-  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
-  const d = String(date.getUTCDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+// Compare local calendar dates as integers so a 23- or 25-hour day still counts once.
+export function localDay(date: Date): number {
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / MS_PER_DAY;
 }
 
 function phaseIndex(phase: PhaseId): number {
@@ -263,15 +260,23 @@ export function computePhaseProgress(
   for (const phase of PHASE_ORDER) {
     const phaseItems = items.filter((item) => item.phase === phase);
     let progressed = 0;
+    let core = 0;
+    let coreSeen = 0;
     for (const item of phaseItems) {
       const st = states.get(cardKey(item.id, mode));
-      if (st && (st.knownSkipped || st.reps > 0)) progressed += 1;
+      const seen = Boolean(st && (st.knownSkipped || st.reps > 0));
+      if (seen) progressed++;
+      // Bonus words count toward completion without moving existing unlock thresholds.
+      if (!item.story) {
+        core++;
+        if (seen) coreSeen++;
+      }
     }
     const total = phaseItems.length;
     const ratio = total > 0 ? progressed / total : 1;
     const unlocked = canUnlockNext;
     result.push({ phase, total, progressed, ratio, unlocked });
-    if (total > 0 && ratio < unlockThreshold) {
+    if (core > 0 && coreSeen / core < unlockThreshold) {
       canUnlockNext = false;
     }
   }
@@ -283,14 +288,14 @@ function countTodayUsage(
   mode: ReviewMode,
   now: Date,
 ): { introducedToday: number; completedReviewsToday: number } {
-  const today = utcDayKey(now);
+  const today = localDay(now);
   const nowMs = now.getTime();
   let introducedToday = 0;
   let completedReviewsToday = 0;
   for (const st of states.values()) {
     if (st.mode !== mode || st.knownSkipped || !st.lastReviewedAt) continue;
-    const firstDay = st.firstReviewedAt ? utcDayKey(new Date(st.firstReviewedAt)) : null;
-    const lastDay = utcDayKey(new Date(st.lastReviewedAt));
+    const firstDay = st.firstReviewedAt ? localDay(new Date(st.firstReviewedAt)) : null;
+    const lastDay = localDay(new Date(st.lastReviewedAt));
     if (firstDay === today) {
       introducedToday += 1;
     } else if (lastDay === today && Date.parse(st.dueAt) > nowMs) {
@@ -305,6 +310,21 @@ function findActivePhase(progress: readonly PhaseProgress[]): PhaseId {
   if (inProgress) return inProgress.phase;
   const latestPopulated = [...progress].reverse().find((p) => p.unlocked && p.total > 0);
   return (latestPopulated ?? progress[0]).phase;
+}
+
+function interleaveStories(items: LearningItem[], progress: readonly PhaseProgress[]): LearningItem[] {
+  // Weave one story word into every four new cards, without a backlog blocking later phases.
+  const core = items.filter((item) => !item.story);
+  const bonus = items.filter((item) => item.story);
+  const seen = progress.reduce((sum, phase) => sum + phase.progressed, 0);
+  const queue: LearningItem[] = [];
+  let nextCore = 0;
+  let nextBonus = 0;
+  while (nextCore < core.length && nextBonus < bonus.length) {
+    const isStoryTurn = (seen + queue.length + 1) % 4 === 0;
+    queue.push(isStoryTurn ? bonus[nextBonus++] : core[nextCore++]);
+  }
+  return [...queue, ...core.slice(nextCore), ...bonus.slice(nextBonus)];
 }
 
 export function buildDailyQueue(
@@ -330,7 +350,7 @@ export function buildDailyQueue(
     .filter((item) => unlockedSet.has(item.phase) && !states.has(cardKey(item.id, mode)))
     .sort(compareItems);
   const dueReviews = dueCandidates.slice(0, remainingReviewsToday);
-  const newItems = newCandidates.slice(0, remainingNewToday);
+  const newItems = interleaveStories(newCandidates, phaseProgress).slice(0, remainingNewToday);
   return {
     activePhase: findActivePhase(phaseProgress),
     unlockedPhases: PHASE_ORDER.filter((p) => unlockedSet.has(p)),
@@ -386,24 +406,19 @@ export function buildQuizDistractors(
   return picked;
 }
 
-function dayNumberFromKey(key: string): number {
-  return Math.floor(Date.parse(`${key}T00:00:00.000Z`) / MS_PER_DAY);
-}
-
 export function computeStreak(events: readonly ReviewEvent[], now: Date = new Date()): StreakStats {
-  const dayKeys = new Set<string>();
+  const dayKeys = new Set<number>();
   for (const event of events) {
     if (event.skippedKnown) continue;
     const ms = Date.parse(event.reviewedAt);
-    if (Number.isFinite(ms)) dayKeys.add(utcDayKey(new Date(ms)));
+    if (Number.isFinite(ms)) dayKeys.add(localDay(new Date(ms)));
   }
   if (dayKeys.size === 0) {
     return { current: 0, longest: 0, reviewedToday: false };
   }
-  const todayNum = dayNumberFromKey(utcDayKey(now));
-  const sortedDays = [...dayKeys].map(dayNumberFromKey).sort((a, b) => a - b);
-  const daySet = new Set(sortedDays);
-  const reviewedToday = daySet.has(todayNum);
+  const todayNum = localDay(now);
+  const sortedDays = [...dayKeys].sort((a, b) => a - b);
+  const reviewedToday = dayKeys.has(todayNum);
 
   let longest = 1;
   let run = 1;
@@ -413,7 +428,7 @@ export function computeStreak(events: readonly ReviewEvent[], now: Date = new Da
   }
   let current = 0;
   let cursor = reviewedToday ? todayNum : todayNum - 1;
-  while (daySet.has(cursor)) {
+  while (dayKeys.has(cursor)) {
     current += 1;
     cursor -= 1;
   }

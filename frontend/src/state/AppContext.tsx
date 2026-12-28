@@ -1,9 +1,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { useColorScheme } from 'react-native';
+import { AppState, Platform, useColorScheme } from 'react-native';
 import {
   buildDailyQueue,
   cardKey,
   computeStreak,
+  localDay,
   replayEvents,
   type CardState,
   type DailyQueue,
@@ -67,20 +68,32 @@ export interface AppContextValue {
 
 const AppContext = createContext<AppContextValue | null>(null);
 
-function utcDayKey(date: Date): string {
-  const y = date.getUTCFullYear();
-  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
-  const d = String(date.getUTCDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+function useStudyClock(): [number, React.Dispatch<React.SetStateAction<number>>] {
+  const [clockMs, setClockMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const midnight = new Date();
+    midnight.setHours(24, 0, 0, 0);
+    const timer = setTimeout(() => setClockMs(Date.now()), midnight.getTime() - Date.now());
+    const listener = AppState.addEventListener('change', (state) => {
+      if (state === 'active') setClockMs(Date.now());
+    });
+    return () => {
+      clearTimeout(timer);
+      listener.remove();
+    };
+  }, [clockMs]);
+
+  return [clockMs, setClockMs];
 }
 
 function countReviewsToday(events: readonly ReviewEvent[], mode: ReviewMode, now: Date): number {
-  const today = utcDayKey(now);
+  const today = localDay(now);
   const seen = new Set<string>();
   for (const ev of events) {
     if (ev.mode !== mode || ev.skippedKnown) continue;
     const ms = Date.parse(ev.reviewedAt);
-    if (Number.isFinite(ms) && utcDayKey(new Date(ms)) === today) {
+    if (Number.isFinite(ms) && localDay(new Date(ms)) === today) {
       seen.add(ev.itemId);
     }
   }
@@ -101,6 +114,27 @@ function deriveMasteredChars(
   return mastered;
 }
 
+function syncWebTheme(palette: ThemePalette): void {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  root.style.backgroundColor = palette.bg;
+  if (document.body) {
+    document.body.style.backgroundColor = palette.bg;
+  }
+  root.style.colorScheme = palette.mode;
+  root.style.setProperty('--focus-ring', palette.borderFocus);
+
+  const metas = document.querySelectorAll('meta[name="theme-color"]');
+  if (metas.length === 0 && document.head) {
+    const meta = document.createElement('meta');
+    meta.setAttribute('name', 'theme-color');
+    meta.setAttribute('content', palette.bg);
+    document.head.appendChild(meta);
+    return;
+  }
+  metas.forEach((meta) => meta.setAttribute('content', palette.bg));
+}
+
 export function AppProvider({ children }: { children: React.ReactNode }): React.JSX.Element {
   const systemScheme = useColorScheme();
   const dataset = useMemo(() => getBundledDataset(), []);
@@ -108,7 +142,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
   const [settings, setSettings] = useState<UserSettings>(() => buildDefaultSettings());
   const settingsRef = useRef<UserSettings>(settings);
   const [events, setEvents] = useState<ReviewEvent[]>([]);
-  const [clockMs, setClockMs] = useState<number>(() => Date.now());
+  const [clockMs, setClockMs] = useStudyClock();
   const [syncState, setSyncState] = useState<SyncBannerState>('unconfigured');
   const [syncMessage, setSyncMessage] = useState('Local only');
 
@@ -127,7 +161,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
         setEvents(loadedEvents);
         if (loadedSettings.syncUrl.trim()) {
           setSyncState('idle');
-          setSyncMessage(loadedSettings.lastSyncedAt ? 'Synced' : 'Tap to sync');
+          setSyncMessage(loadedSettings.lastSyncedAt ? 'Synced' : 'Sync now');
         } else {
           setSyncState('unconfigured');
           setSyncMessage('Local only');
@@ -144,9 +178,34 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
   }, []);
 
   const palette = useMemo(
-    () => resolvePalette(settings.theme, systemScheme),
-    [settings.theme, systemScheme],
+    () => resolvePalette(settings.theme, systemScheme, settings.lightScene, settings.darkScene),
+    [settings.darkScene, settings.lightScene, settings.theme, systemScheme],
   );
+
+  const prevPaletteIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const root = document.documentElement;
+    const isSwitch = prevPaletteIdRef.current !== null && prevPaletteIdRef.current !== palette.id;
+    prevPaletteIdRef.current = palette.id;
+    let raf1 = 0;
+    let raf2 = 0;
+
+    if (isSwitch) root.classList.add('shinkai-theme-switching');
+    syncWebTheme(palette);
+    if (isSwitch && typeof window !== 'undefined') {
+      raf1 = window.requestAnimationFrame(() => {
+        raf2 = window.requestAnimationFrame(() => {
+          root.classList.remove('shinkai-theme-switching');
+        });
+      });
+    }
+    return () => {
+      if (raf1 && typeof window !== 'undefined') window.cancelAnimationFrame(raf1);
+      if (raf2 && typeof window !== 'undefined') window.cancelAnimationFrame(raf2);
+      root.classList.remove('shinkai-theme-switching');
+    };
+  }, [palette]);
 
   const cardStates = useMemo(() => replayEvents(events), [events]);
 
@@ -210,7 +269,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       setEvents((prev) => [...prev, event]);
       setClockMs(Date.now());
     },
-    [settings.deviceId],
+    [settings.deviceId, setClockMs],
   );
 
   const markItemKnown = useCallback(
@@ -232,7 +291,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       setEvents((prev) => [...prev, ...pair]);
       setClockMs(Date.now());
     },
-    [settings.deviceId],
+    [settings.deviceId, setClockMs],
   );
 
   const markPhaseKnown = useCallback(
@@ -265,7 +324,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
         setClockMs(Date.now());
       }
     },
-    [cardStates, dataset.items, settings.deviceId],
+    [cardStates, dataset.items, settings.deviceId, setClockMs],
   );
 
   const updateSettings = useCallback(async (patch: Partial<UserSettings>): Promise<UserSettings> => {
@@ -276,7 +335,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
     if ('syncUrl' in patch) {
       if (next.syncUrl.trim()) {
         setSyncState('idle');
-        setSyncMessage('Tap to sync');
+        setSyncMessage('Sync now');
       } else {
         setSyncState('unconfigured');
         setSyncMessage('Local only');
@@ -298,7 +357,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
         return null;
       }
       setSyncState('syncing');
-      setSyncMessage('Syncing...');
+      setSyncMessage('Syncing…');
       try {
         const res = await syncWithServer(storageAdapter, current);
         settingsRef.current = res.updatedSettings;
@@ -315,7 +374,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
         return null;
       }
     },
-    [],
+    [setClockMs],
   );
 
   const exportBackupJson = useCallback((): string => {
@@ -342,7 +401,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       setClockMs(Date.now());
       return { count: parsed.events.length, settings: nextSettings };
     },
-    [],
+    [setClockMs],
   );
 
   const value = useMemo<AppContextValue>(

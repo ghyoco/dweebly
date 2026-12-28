@@ -6,6 +6,11 @@ export interface AcceptedStroke {
   svgPath: string;
 }
 
+export interface CanvasFeedback {
+  text: string;
+  tone: 'error' | 'ok';
+}
+
 export interface PencilCanvasProps {
   char: string;
   strokes: CharacterStrokes | undefined;

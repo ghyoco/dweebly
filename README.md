@@ -4,11 +4,20 @@ Offline-first Japanese reading and handwriting app for **iPad (Apple Pencil)**, 
 
 ## Highlights
 
-- **Daily Words (FSRS-5)** — Separate `recognition` and `writing` SRS states with daily new/review caps, flip-card review, 4-choice quiz distractors, `Klee One` textbook typography, and native Japanese TTS (`expo-speech` / Web Speech API).
-- **Daily Writing (KanjiVG Stroke Engine)** — Forgiving real-time stroke-order, direction, position, and shape validation backed by 3,954 real KanjiVG `r20260714` strokes (529 unique characters, 476 curriculum items across Hiragana, Katakana, and JLPT N5–N1).
+- **Daily Words (FSRS-5)** — Separate `recognition` and `writing` SRS states with daily new/review caps that reset at local midnight, typed and spoken reading checks, four-choice quizzes, `Klee One` textbook typography, and native Japanese TTS (`expo-speech` / Web Speech API).
+- **Story quiz** — Read 20 five-line stories with Japanese audio, optional reading hints, and English translations. One story rotates daily at your level. Try any story or replay it freely. Personal bests stay on the device and travel in backups. Quizzes leave the review schedule and streak unchanged.
+- **Daily Writing (KanjiVG Stroke Engine)** — Forgiving real-time stroke-order, direction, position, and shape validation backed by 5,030 real KanjiVG `r20260714` strokes (634 unique characters, 576 curriculum items across Hiragana, Katakana, and JLPT N5–N1).
 - **Digital Brush Ink & Apple Pencil Module** — Pressure + inverse-velocity tapered fude brush polygon renderer shared between `@shopify/react-native-skia` (iOS) and HTML5 Canvas (Web), paired with a custom Swift Expo module (`UITouch.type == .pencil` palm rejection, 240Hz `coalescedTouches`, normalized `force`).
 - **Conflict-Free Local-First Sync** — Append-only review event log with deterministic `(reviewedAt, eventId)` replay so offline iPhone and iPad sessions merge identically across devices.
-- **Japanese Stationery UI** — Washi Light & Sumi Dark themes, genkō yōshi quadrant writing grid, animated ghost stroke guides, progressive hints after 2 misses, and iPad split-view with Left-Handed Flip.
+- **Illustrated study scenes** — Two light and two dark palettes, original coastal and railway artwork, genkō yōshi quadrant writing grid, animated ghost stroke guides, progressive hints after 2 misses, and iPad split-view with Left-Handed Flip.
+
+The 100 new story words also appear in the daily queue, interleaved with core cards. Seeing or marking 85% of the core cards as known unlocks the next level independently for reading and writing. The original 476 item IDs are unchanged. JLPT labels indicate approximate difficulty.
+
+### Reading practice
+
+In Words, use **Listen** to hear the model reading, then **Speak** to repeat it in Japanese. Voice input appears on compatible browsers over HTTPS or localhost. The browser may send audio to its recognition service. Japun checks the returned transcript against the word and its reading. A match does not measure pitch accent or individual sounds.
+
+Typed checks work offline and on native devices. Use romaji for kana prompts and either kana or romaji for kanji prompts. After a miss, retry or choose **Study the answer**. Only rating the card updates the review schedule.
 
 ## Architecture
 
@@ -78,6 +87,7 @@ npm install
 npm run sync:dataset
 npm run typecheck
 npm run lint
+node --import ./src/engine/__tests__/register-ts.mjs --test src/engine/__tests__/*.test.ts
 npm run build:web
 ```
 

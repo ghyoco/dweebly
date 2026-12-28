@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, StyleSheet, Text, View } from 'react-native';
+import { Animated, Platform, StyleSheet, Text, View } from 'react-native';
+import { AlertCircle, Check } from 'lucide-react-native';
 import {
   Canvas,
   Circle,
@@ -11,26 +12,191 @@ import {
   vec,
 } from '@shopify/react-native-skia';
 import { ApplePencilView, type PencilPoint } from '../../modules/apple-pencil-view';
-import { FONTS } from '../theme/tokens';
 import {
   evaluateStroke,
   samplePathAtProgress,
   shouldShowProgressiveHint,
   slicePathByProgress,
   type InkPoint,
+  type Point2D,
 } from '../engine';
+import { useReducedMotion } from '../hooks/useReducedMotion';
+import { cardShadowStyle, FONTS, type ThemePalette } from '../theme/tokens';
 import {
   buildPixelBrushSvgPath,
   extractNormalizedPolylines,
   formatRejectionMessage,
+  formatStrokeCounter,
   normalizeInkPoint,
   polylineToPixelSvgPath,
+  resolveCanvasBorderColor,
 } from './PencilCanvas.helpers';
-import type { AcceptedStroke, PencilCanvasProps } from './PencilCanvas.types';
+import type { AcceptedStroke, CanvasFeedback, PencilCanvasProps } from './PencilCanvas.types';
+
+const WEB_STATUS_PROPS =
+  Platform.OS === 'web' ? ({ role: 'status' } as Record<string, unknown>) : undefined;
+
+const DECORATIVE_PROPS = {
+  accessible: false,
+  importantForAccessibility: 'no-hide-descendants' as const,
+  ...(Platform.OS === 'web' ? ({ 'aria-hidden': true } as Record<string, unknown>) : undefined),
+};
 
 function makeSkiaPath(svg: string) {
   if (!svg) return null;
   return Skia.Path.MakeFromSVGString(svg);
+}
+
+function SkiaStrokeGuideLayer({
+  size,
+  palette,
+  showReferenceOverlay,
+  referenceSvgPaths,
+  showAutoGhost,
+  currentStrokeIdx,
+  activeRef,
+  ghostProgress,
+}: {
+  size: number;
+  palette: ThemePalette;
+  showReferenceOverlay: boolean;
+  referenceSvgPaths: string[];
+  showAutoGhost: boolean;
+  currentStrokeIdx: number;
+  activeRef: Point2D[] | undefined;
+  ghostProgress: number | null;
+}): React.JSX.Element {
+  const ghostTip =
+    activeRef && ghostProgress !== null ? samplePathAtProgress(activeRef, ghostProgress) : null;
+  const ghostPartialSvg =
+    activeRef && ghostProgress !== null
+      ? polylineToPixelSvgPath(slicePathByProgress(activeRef, ghostProgress), size)
+      : '';
+  const autoGhostPath =
+    showAutoGhost && referenceSvgPaths[currentStrokeIdx]
+      ? makeSkiaPath(referenceSvgPaths[currentStrokeIdx]!)
+      : null;
+  const partialPath = makeSkiaPath(ghostPartialSvg);
+
+  return (
+    <>
+      {showReferenceOverlay
+        ? referenceSvgPaths.map((svg, idx) => {
+            const p = makeSkiaPath(svg);
+            return p ? (
+              <Path
+                key={`ref-${idx}`}
+                path={p}
+                style="stroke"
+                strokeWidth={Math.max(5, size * 0.028)}
+                strokeCap="round"
+                strokeJoin="round"
+                color={palette.ghostStroke}
+              />
+            ) : null;
+          })
+        : null}
+
+      {autoGhostPath ? (
+        <Path
+          path={autoGhostPath}
+          style="stroke"
+          strokeWidth={Math.max(6, size * 0.032)}
+          strokeCap="round"
+          strokeJoin="round"
+          color={palette.ghostStroke}
+        />
+      ) : null}
+
+      {partialPath ? (
+        <Path
+          path={partialPath}
+          style="stroke"
+          strokeWidth={Math.max(6, size * 0.032)}
+          strokeCap="round"
+          strokeJoin="round"
+          color={palette.ghostCurrent}
+        />
+      ) : null}
+
+      {ghostTip ? (
+        <Circle cx={ghostTip.x * size} cy={ghostTip.y * size} r={6} color={palette.primary} />
+      ) : showAutoGhost && activeRef?.[0] ? (
+        <Circle
+          cx={activeRef[0].x * size}
+          cy={activeRef[0].y * size}
+          r={5}
+          color={palette.primary}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function SkiaInkLayer({
+  acceptedStrokes,
+  rejectFlashPath,
+  livePath,
+  palette,
+}: {
+  acceptedStrokes: AcceptedStroke[];
+  rejectFlashPath: string | null;
+  livePath: string;
+  palette: ThemePalette;
+}): React.JSX.Element {
+  const rejectPath = rejectFlashPath ? makeSkiaPath(rejectFlashPath) : null;
+  const activePath = makeSkiaPath(livePath);
+
+  return (
+    <>
+      {acceptedStrokes.map((st, idx) => {
+        const p = makeSkiaPath(st.svgPath);
+        return p ? <Path key={`acc-${idx}`} path={p} color={palette.canvasInk} /> : null;
+      })}
+      {rejectPath ? <Path path={rejectPath} color={palette.danger} /> : null}
+      {activePath ? <Path path={activePath} color={palette.canvasInk} /> : null}
+    </>
+  );
+}
+
+function CanvasFooter({
+  currentStrokeIdx,
+  totalStrokes,
+  isComplete,
+  feedback,
+  palette,
+}: {
+  currentStrokeIdx: number;
+  totalStrokes: number;
+  isComplete: boolean;
+  feedback: CanvasFeedback | null;
+  palette: ThemePalette;
+}): React.JSX.Element {
+  const isError = feedback?.tone === 'error';
+  const pillColor = isError ? palette.danger : palette.success;
+  const pillBg = isError ? palette.dangerSoft : palette.successSoft;
+
+  return (
+    <View style={styles.footerRow}>
+      <Text style={[styles.counter, { color: palette.inkMuted }]}>
+        {formatStrokeCounter(currentStrokeIdx, totalStrokes, isComplete)}
+      </Text>
+      <View accessibilityLiveRegion="polite" {...WEB_STATUS_PROPS}>
+        {feedback ? (
+          <View style={[styles.pill, { backgroundColor: pillBg, borderColor: pillColor }]}>
+            <View {...DECORATIVE_PROPS}>
+              {isError ? (
+                <AlertCircle size={13} color={pillColor} strokeWidth={1.75} />
+              ) : (
+                <Check size={13} color={pillColor} strokeWidth={2} />
+              )}
+            </View>
+            <Text style={[styles.pillText, { color: pillColor }]}>{feedback.text}</Text>
+          </View>
+        ) : null}
+      </View>
+    </View>
+  );
 }
 
 function PencilCanvasInner({
@@ -45,12 +211,16 @@ function PencilCanvasInner({
   onStrokeRejected,
   onCharacterComplete,
 }: PencilCanvasProps): React.JSX.Element {
+  const reducedMotion = useReducedMotion();
   const activeStrokeRef = useRef<InkPoint[]>([]);
+  const rejectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const ghostTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const ghostRafRef = useRef<number>(0);
   const [shakeAnim] = useState(() => new Animated.Value(0));
 
   const [acceptedStrokes, setAcceptedStrokes] = useState<AcceptedStroke[]>([]);
   const [consecutiveMisses, setConsecutiveMisses] = useState(0);
-  const [feedback, setFeedback] = useState<{ text: string; tone: 'error' | 'ok' } | null>(null);
+  const [feedback, setFeedback] = useState<CanvasFeedback | null>(null);
   const [rejectFlashPath, setRejectFlashPath] = useState<string | null>(null);
   const [ghostProgress, setGhostProgress] = useState<number | null>(null);
   const [livePath, setLivePath] = useState<string>('');
@@ -64,22 +234,37 @@ function PencilCanvasInner({
   const currentStrokeIdx = acceptedStrokes.length;
   const isComplete = totalStrokes > 0 && currentStrokeIdx >= totalStrokes;
 
+  useEffect(() => {
+    return () => {
+      if (rejectTimerRef.current) clearTimeout(rejectTimerRef.current);
+      if (ghostTimerRef.current) clearTimeout(ghostTimerRef.current);
+      if (ghostRafRef.current) cancelAnimationFrame(ghostRafRef.current);
+    };
+  }, []);
+
   const startGhostAnimation = useCallback(() => {
     if (isComplete || !referencePolylines[currentStrokeIdx]) return;
-    let rafId = 0;
+    if (ghostTimerRef.current) clearTimeout(ghostTimerRef.current);
+    if (ghostRafRef.current) cancelAnimationFrame(ghostRafRef.current);
     const start = Date.now();
     const duration = 950;
     const step = () => {
       const t = Math.min(1, (Date.now() - start) / duration);
       setGhostProgress(t);
       if (t < 1) {
-        rafId = requestAnimationFrame(step);
+        ghostRafRef.current = requestAnimationFrame(step);
       } else {
-        setTimeout(() => setGhostProgress(null), 420);
+        ghostRafRef.current = 0;
+        ghostTimerRef.current = setTimeout(() => setGhostProgress(null), 420);
       }
     };
-    rafId = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(rafId);
+    ghostRafRef.current = requestAnimationFrame(step);
+    return () => {
+      if (ghostRafRef.current) {
+        cancelAnimationFrame(ghostRafRef.current);
+        ghostRafRef.current = 0;
+      }
+    };
   }, [currentStrokeIdx, isComplete, referencePolylines]);
 
   useEffect(() => {
@@ -88,6 +273,7 @@ function PencilCanvasInner({
   }, [ghostTrigger, startGhostAnimation]);
 
   const triggerShake = useCallback(() => {
+    if (reducedMotion) return;
     shakeAnim.setValue(0);
     Animated.sequence([
       Animated.timing(shakeAnim, { toValue: 7, duration: 45, useNativeDriver: true }),
@@ -95,7 +281,7 @@ function PencilCanvasInner({
       Animated.timing(shakeAnim, { toValue: 4, duration: 45, useNativeDriver: true }),
       Animated.timing(shakeAnim, { toValue: 0, duration: 45, useNativeDriver: true }),
     ]).start();
-  }, [shakeAnim]);
+  }, [reducedMotion, shakeAnim]);
 
   const handleStrokeStart = useCallback(
     (pt: PencilPoint) => {
@@ -139,22 +325,20 @@ function PencilCanvasInner({
         setConsecutiveMisses(0);
         setFeedback({ text: `Stroke ${nextCount}/${totalStrokes}`, tone: 'ok' });
         onStrokeAccepted?.(nextCount, totalStrokes);
-        if (nextCount >= totalStrokes) {
-          onCharacterComplete?.();
-        }
-      } else {
-        const nextMisses = consecutiveMisses + 1;
-        const msg = formatRejectionMessage(res.reason, res.hint);
-        setConsecutiveMisses(nextMisses);
-        setFeedback({ text: msg, tone: 'error' });
-        setRejectFlashPath(svgPath);
-        triggerShake();
-        setTimeout(() => setRejectFlashPath(null), 340);
-        if (shouldShowProgressiveHint(nextMisses)) {
-          startGhostAnimation();
-        }
-        onStrokeRejected?.(msg, nextMisses);
+        if (nextCount >= totalStrokes) onCharacterComplete?.();
+        return;
       }
+
+      const nextMisses = consecutiveMisses + 1;
+      const msg = formatRejectionMessage(res.reason, res.hint);
+      setConsecutiveMisses(nextMisses);
+      setFeedback({ text: msg, tone: 'error' });
+      setRejectFlashPath(svgPath);
+      triggerShake();
+      if (rejectTimerRef.current) clearTimeout(rejectTimerRef.current);
+      rejectTimerRef.current = setTimeout(() => setRejectFlashPath(null), 340);
+      if (!reducedMotion && shouldShowProgressiveHint(nextMisses)) startGhostAnimation();
+      onStrokeRejected?.(msg, nextMisses);
     },
     [
       consecutiveMisses,
@@ -164,6 +348,7 @@ function PencilCanvasInner({
       onCharacterComplete,
       onStrokeAccepted,
       onStrokeRejected,
+      reducedMotion,
       size,
       startGhostAnimation,
       strokes,
@@ -178,14 +363,7 @@ function PencilCanvasInner({
   }, []);
 
   const showAutoGhost = !isComplete && shouldShowProgressiveHint(consecutiveMisses);
-  const activeRef = referencePolylines[currentStrokeIdx];
-  const ghostTip =
-    activeRef && ghostProgress !== null ? samplePathAtProgress(activeRef, ghostProgress) : null;
-  const ghostPartialSvg =
-    activeRef && ghostProgress !== null
-      ? polylineToPixelSvgPath(slicePathByProgress(activeRef, ghostProgress), size)
-      : '';
-
+  const frameBorderColor = resolveCanvasBorderColor(palette, isComplete, feedback?.tone);
   const half = size / 2;
 
   return (
@@ -193,21 +371,34 @@ function PencilCanvasInner({
       <Animated.View
         style={[
           styles.frame,
+          cardShadowStyle(palette),
           {
             width: size + 3,
             height: size + 3,
-            borderColor: feedback?.tone === 'error' ? palette.accent : palette.borderStrong,
-            backgroundColor: palette.surface,
+            borderWidth: 1.5,
+            borderColor: frameBorderColor,
+            borderTopColor: frameBorderColor,
+            backgroundColor: palette.canvasPaper,
             transform: [{ translateX: shakeAnim }],
           },
         ]}
       >
         <Canvas style={{ width: size, height: size }}>
-          <Rect x={0} y={0} width={size} height={size} color={palette.surface} />
-          <Line p1={vec(half, 10)} p2={vec(half, size - 10)} color={palette.gridLine} strokeWidth={1}>
+          <Rect x={0} y={0} width={size} height={size} color={palette.canvasPaper} />
+          <Line
+            p1={vec(half, 10)}
+            p2={vec(half, size - 10)}
+            color={palette.gridLine}
+            strokeWidth={1}
+          >
             <DashPathEffect intervals={[6, 6]} />
           </Line>
-          <Line p1={vec(10, half)} p2={vec(size - 10, half)} color={palette.gridLine} strokeWidth={1}>
+          <Line
+            p1={vec(10, half)}
+            p2={vec(size - 10, half)}
+            color={palette.gridLine}
+            strokeWidth={1}
+          >
             <DashPathEffect intervals={[6, 6]} />
           </Line>
           <Rect
@@ -217,80 +408,24 @@ function PencilCanvasInner({
             height={size * 0.76}
             style="stroke"
             strokeWidth={1}
-            color={palette.border}
+            color={palette.gridInnerBorder}
           />
-
-          {showReferenceOverlay
-            ? referenceSvgPaths.map((svg, idx) => {
-                const p = makeSkiaPath(svg);
-                return p ? (
-                  <Path
-                    key={`ref-${idx}`}
-                    path={p}
-                    style="stroke"
-                    strokeWidth={Math.max(5, size * 0.028)}
-                    strokeCap="round"
-                    strokeJoin="round"
-                    color={palette.ghostStroke}
-                  />
-                ) : null;
-              })
-            : null}
-
-          {showAutoGhost && referenceSvgPaths[currentStrokeIdx]
-            ? (() => {
-                const p = makeSkiaPath(referenceSvgPaths[currentStrokeIdx]!);
-                return p ? (
-                  <Path
-                    path={p}
-                    style="stroke"
-                    strokeWidth={Math.max(6, size * 0.032)}
-                    strokeCap="round"
-                    strokeJoin="round"
-                    color={palette.ghostStroke}
-                  />
-                ) : null;
-              })()
-            : null}
-
-          {ghostPartialSvg
-            ? (() => {
-                const p = makeSkiaPath(ghostPartialSvg);
-                return p ? (
-                  <Path
-                    path={p}
-                    style="stroke"
-                    strokeWidth={Math.max(6, size * 0.032)}
-                    strokeCap="round"
-                    strokeJoin="round"
-                    color={palette.ghostCurrent}
-                  />
-                ) : null;
-              })()
-            : null}
-
-          {ghostTip ? (
-            <Circle cx={ghostTip.x * size} cy={ghostTip.y * size} r={6} color={palette.accent} />
-          ) : null}
-
-          {acceptedStrokes.map((st, idx) => {
-            const p = makeSkiaPath(st.svgPath);
-            return p ? <Path key={`acc-${idx}`} path={p} color={palette.ink} /> : null;
-          })}
-
-          {rejectFlashPath
-            ? (() => {
-                const p = makeSkiaPath(rejectFlashPath);
-                return p ? <Path path={p} color={palette.accent} /> : null;
-              })()
-            : null}
-
-          {livePath
-            ? (() => {
-                const p = makeSkiaPath(livePath);
-                return p ? <Path path={p} color={palette.ink} /> : null;
-              })()
-            : null}
+          <SkiaStrokeGuideLayer
+            size={size}
+            palette={palette}
+            showReferenceOverlay={showReferenceOverlay}
+            referenceSvgPaths={referenceSvgPaths}
+            showAutoGhost={showAutoGhost}
+            currentStrokeIdx={currentStrokeIdx}
+            activeRef={referencePolylines[currentStrokeIdx]}
+            ghostProgress={ghostProgress}
+          />
+          <SkiaInkLayer
+            acceptedStrokes={acceptedStrokes}
+            rejectFlashPath={rejectFlashPath}
+            livePath={livePath}
+            palette={palette}
+          />
         </Canvas>
 
         <ApplePencilView
@@ -303,33 +438,13 @@ function PencilCanvasInner({
         />
       </Animated.View>
 
-      <View style={styles.footerRow}>
-        <Text style={[styles.counter, { color: palette.inkMuted }]}>
-          {totalStrokes > 0
-            ? `Stroke ${Math.min(currentStrokeIdx + (isComplete ? 0 : 1), totalStrokes)} / ${totalStrokes}`
-            : 'No stroke data'}
-        </Text>
-        {feedback ? (
-          <View
-            style={[
-              styles.pill,
-              {
-                backgroundColor:
-                  feedback.tone === 'error' ? palette.accentSoft : palette.sageSoft,
-              },
-            ]}
-          >
-            <Text
-              style={[
-                styles.pillText,
-                { color: feedback.tone === 'error' ? palette.accent : palette.sage },
-              ]}
-            >
-              {feedback.text}
-            </Text>
-          </View>
-        ) : null}
-      </View>
+      <CanvasFooter
+        currentStrokeIdx={currentStrokeIdx}
+        totalStrokes={totalStrokes}
+        isComplete={isComplete}
+        feedback={feedback}
+        palette={palette}
+      />
     </View>
   );
 }
@@ -344,8 +459,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   frame: {
-    borderRadius: 4,
-    borderWidth: 1.5,
+    borderRadius: 10,
     overflow: 'hidden',
   },
   footerRow: {
@@ -353,21 +467,29 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
     minHeight: 28,
     paddingHorizontal: 4,
   },
   counter: {
     fontFamily: FONTS.sansMedium,
     fontSize: 13,
+    lineHeight: 18,
     fontVariant: ['tabular-nums'],
   },
   pill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 4,
+    borderRadius: 999,
+    borderWidth: 1,
   },
   pillText: {
     fontFamily: FONTS.sansMedium,
     fontSize: 12,
+    lineHeight: 16,
+    fontVariant: ['tabular-nums'],
   },
 });

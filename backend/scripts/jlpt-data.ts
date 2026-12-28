@@ -1,4 +1,5 @@
 import type { LearningItem, PhaseId } from '../src/types.ts';
+import { STORIES } from './story-data.ts';
 import { JLPT_N5_ROWS } from './jlpt-n5.ts';
 import { JLPT_N4_ROWS } from './jlpt-n4.ts';
 import { JLPT_N3_ROWS, JLPT_N2_ROWS, JLPT_N1_ROWS } from './jlpt-n3-n1.ts';
@@ -28,7 +29,10 @@ function toLearningItems(
   level: 5 | 4 | 3 | 2 | 1,
 ): LearningItem[] {
   const phase = `n${level}` as PhaseId;
-  return rows.map(([surface, reading, romaji, meaning, exampleJp, exampleReading, exampleEn], i) => {
+  const core = rows.map((row) => ({ row, story: undefined }));
+  const bonus = STORIES[level].flatMap(({ title, lines }) => lines.map((row) => ({ row, story: title })));
+  return [...core, ...bonus].map(({ row, story }, i) => {
+    const [surface, reading, romaji, meaning, exampleJp, exampleReading, exampleEn] = row;
     const { targetChars, allChars } = extractChars(surface);
     const isSingleKanji = allChars.length === 1 && targetChars.length === 1;
     return {
@@ -44,6 +48,7 @@ function toLearningItems(
       exampleJp,
       exampleReading,
       exampleEn,
+      story,
       targetChars,
       allChars,
     };

@@ -16,6 +16,7 @@ export interface LearningItem {
   exampleJp?: string;
   exampleReading?: string;
   exampleEn?: string;
+  story?: string;
   targetChars: string[];
   allChars: string[];
 }

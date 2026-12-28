@@ -30,6 +30,8 @@ const PREFERRED_VOICES = [
 // Retain active utterance at module scope so iOS Safari/WebKit does not GC it mid-speech.
 let activeUtterance: SpeechSynthesisUtterance | null = null;
 let webAudioEl: HTMLAudioElement | null = null;
+// Ignore pending audio fallbacks when the learner switches to the microphone.
+let playbackId = 0;
 let cachedNativeVoiceId: string | null | undefined;
 
 function scoreJapaneseVoice(name: string, lang: string, localService?: boolean): number {
@@ -114,7 +116,7 @@ async function pickNativeJapaneseVoice(): Promise<string | undefined> {
   }
 }
 
-async function speakWebSynthesis(spoken: string, rate: number): Promise<SpeechResult> {
+async function speakWebSynthesis(spoken: string, rate: number, id: number): Promise<SpeechResult> {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
     return { ok: false, error: 'Speech synthesis unavailable in this browser' };
   }
@@ -131,6 +133,7 @@ async function speakWebSynthesis(spoken: string, rate: number): Promise<SpeechRe
     utterance.rate = rate;
     utterance.pitch = 1.0;
     const voice = await pickJapaneseWebVoice(synth);
+    if (id !== playbackId) return { ok: false, error: 'Playback cancelled' };
     if (voice) utterance.voice = voice;
 
     activeUtterance = utterance;
@@ -163,6 +166,7 @@ async function speakWebAudio(text: string): Promise<SpeechResult> {
     await webAudioEl.play();
     return { ok: true };
   } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') return { ok: false, error: err.message };
     const msg = err instanceof Error ? err.message : 'Neural audio playback failed';
     console.warn('[speech] neural audio failed, falling back:', msg);
     return { ok: false, error: msg };
@@ -170,6 +174,7 @@ async function speakWebAudio(text: string): Promise<SpeechResult> {
 }
 
 export function stopSpeech(): void {
+  playbackId++;
   try {
     activeUtterance = null;
     if (Platform.OS === 'web') {
@@ -193,16 +198,18 @@ export async function speakJapanese(text: string, rate?: number): Promise<Speech
   if (!cleaned) return { ok: false, error: 'Nothing to speak' };
   const spoken = formatSpokenJapanese(cleaned);
   const resolvedRate = rate ?? defaultLearnerRate(cleaned);
+  const id = ++playbackId;
 
   if (Platform.OS === 'web') {
     const neural = await speakWebAudio(cleaned);
-    if (neural.ok) return neural;
-    return speakWebSynthesis(spoken, resolvedRate);
+    if (neural.ok || id !== playbackId) return neural;
+    return speakWebSynthesis(spoken, resolvedRate, id);
   }
 
   try {
     await Speech.stop();
     const voice = await pickNativeJapaneseVoice();
+    if (id !== playbackId) return { ok: false, error: 'Playback cancelled' };
     Speech.speak(spoken, {
       language: 'ja-JP',
       rate: resolvedRate,

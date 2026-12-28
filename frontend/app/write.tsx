@@ -1,29 +1,56 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Pressable,
+  Image,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
   View,
   useWindowDimensions,
+  type TextProps,
+  type ViewProps,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   ArrowLeftRight,
   ArrowRight,
-  CheckCircle2,
+  Check,
   Eye,
   PenTool,
   Play,
   RotateCcw,
+  SkipForward,
   Volume2,
 } from 'lucide-react-native';
-import { getWritingTargets, type Rating } from '../src/engine';
+import { getWritingTargets, type LearningItem, type Rating } from '../src/engine';
 import { speakJapanese } from '../src/audio/speech';
 import { PencilCanvas } from '../src/components/PencilCanvas';
 import { RatingBar } from '../src/components/RatingBar';
+import { PracticeRecap } from '../src/components/PracticeRecap';
+import { scenes } from '../src/components/Scenery';
+import { ShinkaiAmbientWash } from '../src/components/ShinkaiMotifs';
+import { ShinkaiPressable } from '../src/components/ShinkaiPressable';
+import { useReducedMotion } from '../src/hooks/useReducedMotion';
 import { useApp } from '../src/state/AppContext';
-import { FONTS, PHASE_META } from '../src/theme/tokens';
+import { cardShadowStyle, FONTS, PHASE_META, type ThemePalette } from '../src/theme/tokens';
+
+const WEB_MAIN_PROPS: Partial<ViewProps> =
+  Platform.OS === 'web' ? ({ role: 'main' } as Partial<ViewProps>) : {};
+
+const JA_TEXT_PROPS: Partial<TextProps> =
+  Platform.OS === 'web' ? ({ lang: 'ja' } as Partial<TextProps>) : {};
+
+function webHeadingProps(level: 1 | 2): Partial<TextProps> {
+  return Platform.OS === 'web'
+    ? ({ accessibilityRole: 'header', 'aria-level': level } as Partial<TextProps>)
+    : { accessibilityRole: 'header' };
+}
+
+function speakSafe(text: string): void {
+  speakJapanese(text).catch((err) => {
+    console.warn('[Write] Speech playback failed:', err);
+  });
+}
 
 interface WriteSessionState {
   key: string;
@@ -51,12 +78,495 @@ function createSessionBase(key: string, targetCount: number): WriteSessionState 
   };
 }
 
+function advanceSessionStep(
+  prev: WriteSessionState,
+  targets: readonly string[],
+  repsTarget: number,
+): Partial<WriteSessionState> {
+  if (prev.charIdx + 1 < targets.length) {
+    return {
+      charIdx: prev.charIdx + 1,
+      showOverlay: false,
+      ghostTrigger: 0,
+      autoAdvancePaused: false,
+    };
+  }
+  if (prev.roundIdx + 1 < repsTarget) {
+    return {
+      roundIdx: prev.roundIdx + 1,
+      charIdx: 0,
+      completedChars: targets.map(() => false),
+      showOverlay: false,
+      ghostTrigger: 0,
+      autoAdvancePaused: false,
+    };
+  }
+  return {};
+}
+
+function RepTrackerRow({
+  repsTarget,
+  roundIdx,
+  completedRounds,
+  allRepsDone,
+  palette,
+  compact,
+}: {
+  repsTarget: number;
+  roundIdx: number;
+  completedRounds: number;
+  allRepsDone: boolean;
+  palette: ThemePalette;
+  compact: boolean;
+}): React.JSX.Element {
+  return (
+    <View style={styles.repRow}>
+      <Text style={[styles.repLabel, { color: allRepsDone ? palette.success : palette.ink }]}>
+        {allRepsDone ? `All ${repsTarget} reps complete` : `Rep ${roundIdx + 1} of ${repsTarget}`}
+      </Text>
+      <View style={styles.repPips}>
+        {Array.from({ length: repsTarget }, (_, idx) => {
+          const isDone = idx < completedRounds;
+          const isActive = !allRepsDone && idx === roundIdx;
+          const bg = isDone ? palette.successSoft : isActive ? palette.primarySoft : palette.bg;
+          const border = isDone ? palette.success : isActive ? palette.primary : palette.border;
+          return (
+            <View
+              key={idx}
+              accessibilityLabel={`Rep ${idx + 1}: ${isDone ? 'complete' : isActive ? 'current' : 'upcoming'}`}
+              style={[
+                compact ? styles.repPipCompact : styles.repPip,
+                { backgroundColor: bg, borderColor: border },
+              ]}
+            >
+              {isDone ? (
+                <Check size={12} color={palette.success} strokeWidth={2.5} />
+              ) : (
+                <Text
+                  style={[
+                    styles.repPipText,
+                    { color: isActive ? palette.primary : palette.inkMuted },
+                  ]}
+                >
+                  {idx + 1}
+                </Text>
+              )}
+            </View>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+function CharStepperRow({
+  targets,
+  charIdx,
+  completedChars,
+  palette,
+  compact,
+  onSelectChar,
+}: {
+  targets: readonly string[];
+  charIdx: number;
+  completedChars: readonly boolean[];
+  palette: ThemePalette;
+  compact: boolean;
+  onSelectChar: (idx: number) => void;
+}): React.JSX.Element {
+  return (
+    <View style={[styles.stepperRow, compact && styles.stepperRowCompact]}>
+      {targets.map((ch, idx) => {
+        const isActive = idx === charIdx;
+        const isDone = Boolean(completedChars[idx]);
+        const bg = isDone ? palette.successSoft : isActive ? palette.primarySoft : palette.bg;
+        const border = isDone ? palette.success : isActive ? palette.primary : palette.border;
+        const fg = isDone ? palette.success : isActive ? palette.primary : palette.inkSubtle;
+        return (
+          <React.Fragment key={`${ch}-${idx}`}>
+            <ShinkaiPressable
+              onPress={() => onSelectChar(idx)}
+              accessibilityState={{ selected: isActive }}
+              accessibilityLabel={`Character ${idx + 1}: ${isDone ? `${ch}, complete` : isActive ? `${ch}, active` : 'upcoming'}`}
+              style={[
+                compact ? styles.stepBoxCompact : styles.stepBox,
+                { backgroundColor: bg, borderColor: border },
+              ]}
+            >
+              <Text
+                style={[compact ? styles.stepCharCompact : styles.stepChar, { color: fg }]}
+                {...JA_TEXT_PROPS}
+              >
+                {isDone || isActive ? ch : '□'}
+              </Text>
+              {isDone ? (
+                <View style={styles.stepCheckBadge} pointerEvents="none">
+                  <Check size={10} color={palette.success} strokeWidth={2.75} />
+                </View>
+              ) : null}
+            </ShinkaiPressable>
+            {idx < targets.length - 1 ? (
+              <Text style={[styles.stepArrow, { color: palette.inkSubtle }]}>→</Text>
+            ) : null}
+          </React.Fragment>
+        );
+      })}
+    </View>
+  );
+}
+
+function WriteControlBar({
+  itemPhase,
+  isSplit,
+  pencilOnly,
+  writeFullWord,
+  leftHanded,
+  autoAdvanceEnabled,
+  palette,
+  onPlayStroke,
+  onGuide,
+  guide,
+  onClear,
+  onToggleAutoNext,
+  onTogglePencilOnly,
+  onToggleFullWord,
+  onToggleLeftHanded,
+}: {
+  itemPhase: LearningItem['phase'];
+  isSplit: boolean;
+  pencilOnly: boolean;
+  writeFullWord: boolean;
+  leftHanded: boolean;
+  autoAdvanceEnabled: boolean;
+  palette: ThemePalette;
+  onPlayStroke: () => void;
+  onGuide: () => void;
+  guide: boolean;
+  onClear: () => void;
+  onToggleAutoNext: () => void;
+  onTogglePencilOnly: () => void;
+  onToggleFullWord: () => void;
+  onToggleLeftHanded: () => void;
+}): React.JSX.Element {
+  const showFullWord = itemPhase !== 'hiragana' && itemPhase !== 'katakana';
+  return (
+    <View style={styles.controlsGrid}>
+      <ShinkaiPressable
+        onPress={onPlayStroke}
+        style={[
+          styles.ctrlBtn,
+          { backgroundColor: palette.surfaceAlt, borderColor: palette.borderStrong },
+        ]}
+      >
+        <Play size={14} color={palette.primary} strokeWidth={1.75} />
+        <Text style={[styles.ctrlText, { color: palette.ink }]}>Play stroke</Text>
+      </ShinkaiPressable>
+      <ShinkaiPressable
+        onPress={onGuide}
+        accessibilityState={{ selected: guide }}
+        style={[styles.ctrlBtn, {
+          borderColor: guide ? palette.primary : palette.borderStrong,
+          backgroundColor: guide ? palette.primarySoft : palette.surface,
+        }]}
+      >
+        <Eye size={15} color={guide ? palette.primary : palette.ink} />
+        <Text style={[styles.ctrlText, { color: guide ? palette.primary : palette.ink }]}>Trace</Text>
+      </ShinkaiPressable>
+      <ShinkaiPressable
+        onPress={onClear}
+        style={[
+          styles.ctrlBtn,
+          { backgroundColor: palette.surface, borderColor: palette.borderStrong },
+        ]}
+      >
+        <RotateCcw size={14} color={palette.ink} strokeWidth={1.75} />
+        <Text style={[styles.ctrlText, { color: palette.ink }]}>Clear</Text>
+      </ShinkaiPressable>
+      <ShinkaiPressable
+        onPress={onToggleAutoNext}
+        accessibilityState={{ selected: autoAdvanceEnabled }}
+        style={[
+          styles.ctrlBtn,
+          {
+            borderColor: autoAdvanceEnabled ? palette.primary : palette.borderStrong,
+            backgroundColor: autoAdvanceEnabled ? palette.primarySoft : palette.surface,
+          },
+        ]}
+      >
+        <SkipForward
+          size={14}
+          color={autoAdvanceEnabled ? palette.primary : palette.ink}
+          strokeWidth={1.75}
+        />
+        <Text style={[styles.ctrlText, { color: autoAdvanceEnabled ? palette.primary : palette.ink }]}>
+          Auto-next
+        </Text>
+      </ShinkaiPressable>
+      <ShinkaiPressable
+        onPress={onTogglePencilOnly}
+        accessibilityState={{ selected: pencilOnly }}
+        style={[
+          styles.ctrlBtn,
+          {
+            borderColor: pencilOnly ? palette.primary : palette.borderStrong,
+            backgroundColor: pencilOnly ? palette.primarySoft : palette.surface,
+          },
+        ]}
+      >
+        <PenTool size={14} color={pencilOnly ? palette.primary : palette.ink} strokeWidth={1.75} />
+        <Text style={[styles.ctrlText, { color: pencilOnly ? palette.primary : palette.ink }]}>
+          Pencil only
+        </Text>
+      </ShinkaiPressable>
+      {showFullWord ? (
+        <ShinkaiPressable
+          onPress={onToggleFullWord}
+          accessibilityState={{ selected: writeFullWord }}
+          style={[
+            styles.ctrlBtn,
+            {
+              borderColor: writeFullWord ? palette.primary : palette.borderStrong,
+              backgroundColor: writeFullWord ? palette.primarySoft : palette.surface,
+            },
+          ]}
+        >
+          <Text style={[styles.ctrlText, { color: writeFullWord ? palette.primary : palette.ink }]}>
+            Full word
+          </Text>
+        </ShinkaiPressable>
+      ) : null}
+      {isSplit ? (
+        <ShinkaiPressable
+          onPress={onToggleLeftHanded}
+          accessibilityState={{ selected: leftHanded }}
+          accessibilityHint="Swap the writing canvas between left and right columns"
+          style={[
+            styles.ctrlBtn,
+            {
+              borderColor: leftHanded ? palette.primary : palette.borderStrong,
+              backgroundColor: leftHanded ? palette.primarySoft : palette.surface,
+            },
+          ]}
+        >
+          <ArrowLeftRight
+            size={14}
+            color={leftHanded ? palette.primary : palette.ink}
+            strokeWidth={1.75}
+          />
+          <Text style={[styles.ctrlText, { color: leftHanded ? palette.primary : palette.ink }]}>
+            Switch side
+          </Text>
+        </ShinkaiPressable>
+      ) : null}
+    </View>
+  );
+}
+
+function CompletionBanner({
+  item,
+  activeChar,
+  nextChar,
+  repsTarget,
+  roundIdx,
+  allRepsDone,
+  hasNextChar,
+  hasNextRep,
+  showOverlay,
+  submitting,
+  reviewError,
+  palette,
+  position,
+  onToggleOverlay,
+  onAdvanceNow,
+  onRate,
+}: {
+  item: LearningItem;
+  activeChar: string;
+  nextChar: string | undefined;
+  repsTarget: number;
+  roundIdx: number;
+  allRepsDone: boolean;
+  hasNextChar: boolean;
+  hasNextRep: boolean;
+  showOverlay: boolean;
+  submitting: boolean;
+  reviewError: string | null;
+  palette: ThemePalette;
+  position: 'top' | 'bottom';
+  onToggleOverlay: () => void;
+  onAdvanceNow: () => void;
+  onRate: (rating: Rating) => void;
+}): React.JSX.Element {
+  return (
+    <View
+      style={[
+        styles.doneBanner,
+        position === 'top'
+          ? [styles.doneBannerTop, { borderBottomColor: palette.border }]
+          : [styles.doneBannerBottom, { borderTopColor: palette.border }],
+      ]}
+    >
+      <View style={styles.doneHeader}>
+        <View style={styles.doneTitleRow} accessibilityLiveRegion="polite">
+          <Check size={15} color={palette.success} strokeWidth={2.5} />
+          <Text style={[styles.doneTitle, { color: palette.success }]}>
+            {allRepsDone ? (
+              `All ${repsTarget} reps complete`
+            ) : hasNextChar ? (
+              <>
+                Character{' '}
+                <Text style={styles.jpSemiBoldInline} {...JA_TEXT_PROPS}>
+                  {activeChar}
+                </Text>{' '}
+                complete
+              </>
+            ) : (
+              `Rep ${roundIdx + 1} of ${repsTarget} complete`
+            )}
+          </Text>
+        </View>
+        <ShinkaiPressable
+          onPress={onToggleOverlay}
+          accessibilityState={{ selected: showOverlay }}
+          style={[
+            styles.ctrlBtn,
+            {
+              borderColor: showOverlay ? palette.primary : palette.borderStrong,
+              backgroundColor: showOverlay ? palette.primarySoft : palette.surface,
+            },
+          ]}
+        >
+          <Eye size={14} color={showOverlay ? palette.primary : palette.ink} strokeWidth={1.75} />
+          <Text style={[styles.ctrlText, { color: showOverlay ? palette.primary : palette.ink }]}>
+            {showOverlay ? 'Hide guide' : 'Show guide'}
+          </Text>
+        </ShinkaiPressable>
+      </View>
+      {!allRepsDone && (hasNextChar || hasNextRep) ? (
+        <ShinkaiPressable
+          onPress={onAdvanceNow}
+          style={[styles.primaryBtn, { backgroundColor: palette.primary }]}
+        >
+          <Text style={[styles.primaryBtnText, { color: palette.primaryInk }]}>
+            {hasNextChar && nextChar ? (
+              <>
+                Next character (
+                <Text style={styles.jpSemiBoldInline} {...JA_TEXT_PROPS}>
+                  {nextChar}
+                </Text>
+                )
+              </>
+            ) : (
+              `Next rep (${roundIdx + 2} of ${repsTarget})`
+            )}
+          </Text>
+          <ArrowRight size={15} color={palette.primaryInk} strokeWidth={1.75} />
+        </ShinkaiPressable>
+      ) : null}
+      {allRepsDone ? (
+        <View style={styles.rateSection}>
+          <Text style={[styles.ratePrompt, { color: palette.inkMuted }]}>
+            Rate how easily you recalled{' '}
+            <Text style={styles.jpRegularInline} {...JA_TEXT_PROPS}>
+              {item.surface}
+            </Text>
+            :
+          </Text>
+          <RatingBar palette={palette} onRate={onRate} disabled={submitting} />
+          {reviewError ? (
+            <Text
+              accessibilityLiveRegion="polite"
+              style={[styles.errorText, { color: palette.danger }]}
+            >
+              {reviewError}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function PromptHeaderBlock({
+  item,
+  isFreePractice,
+  remaining,
+  palette,
+  compact,
+  onBackToQueue,
+}: {
+  item: LearningItem;
+  isFreePractice: boolean;
+  remaining: number;
+  palette: ThemePalette;
+  compact: boolean;
+  onBackToQueue: () => void;
+}): React.JSX.Element {
+  return (
+    <View style={compact ? styles.promptBlockCompact : styles.promptBlock}>
+      <View style={styles.metaRow}>
+        <View
+          style={[
+            styles.phaseTag,
+            { backgroundColor: palette.primarySoft, borderColor: palette.border },
+          ]}
+        >
+          <Text style={[styles.phaseTagText, { color: palette.primary }]}>
+            {isFreePractice ? 'Free practice' : PHASE_META[item.phase].label}
+          </Text>
+        </View>
+        {!isFreePractice ? (
+          <Text style={[styles.queueText, { color: palette.inkMuted }]}>{remaining} left</Text>
+        ) : (
+          <ShinkaiPressable
+            onPress={onBackToQueue}
+            style={[styles.backLinkBtn, { borderColor: palette.borderStrong }]}
+          >
+            <Text style={[styles.backLink, { color: palette.primary }]}>Back to daily queue</Text>
+          </ShinkaiPressable>
+        )}
+      </View>
+      <View style={styles.readingRow}>
+        <View style={styles.promptTextCol}>
+          <Text
+            style={[compact ? styles.meaningCompact : styles.meaning, { color: palette.ink }]}
+            selectable
+            numberOfLines={compact ? 1 : undefined}
+            {...webHeadingProps(1)}
+          >
+            {item.meaning}
+          </Text>
+          <Text
+            style={[compact ? styles.readingCompact : styles.reading, { color: palette.inkMuted }]}
+            selectable
+            numberOfLines={compact ? 1 : undefined}
+          >
+            <Text {...JA_TEXT_PROPS}>{item.reading}</Text> · {item.romaji}
+          </Text>
+        </View>
+        <ShinkaiPressable
+          onPress={() => speakSafe(item.reading || item.surface)}
+          accessibilityLabel={`Pronounce ${item.reading || item.surface}`}
+          style={[
+            styles.audioIconBtn,
+            { backgroundColor: palette.surfaceAlt, borderColor: palette.borderStrong },
+          ]}
+        >
+          <Volume2 size={17} color={palette.ink} strokeWidth={1.75} />
+        </ShinkaiPressable>
+      </View>
+    </View>
+  );
+}
+
 export default function WriteScreen(): React.JSX.Element {
   const router = useRouter();
   const params = useLocalSearchParams<{ itemId?: string }>();
   const { width, height } = useWindowDimensions();
+  const reducedMotion = useReducedMotion();
   const {
     palette,
+    events,
     dataset,
     settings,
     writingQueue,
@@ -82,9 +592,19 @@ export default function WriteScreen(): React.JSX.Element {
   const [session, setSession] = useState<WriteSessionState>(() =>
     createSessionBase(sessionKey, targets.length),
   );
+  const [trace, setTrace] = useState(() =>
+    !events.some(event => event.mode === 'writing' && !event.skippedKnown),
+  );
+  const [autoAdvancePref, setAutoAdvancePref] = useState<boolean | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [reviewErrorState, setReviewErrorState] = useState<{
+    key: string;
+    message: string;
+  } | null>(null);
   const itemStartedAt = useRef<number>(0);
 
+  const autoAdvanceEnabled = autoAdvancePref ?? !reducedMotion;
+  const reviewError = reviewErrorState?.key === sessionKey ? reviewErrorState.message : null;
   const activeSession =
     session.key === sessionKey ? session : createSessionBase(sessionKey, targets.length);
   const {
@@ -105,45 +625,25 @@ export default function WriteScreen(): React.JSX.Element {
     itemStartedAt.current = Date.now();
   }, [sessionKey]);
 
-  const patchSession = (
-    updater: (prev: WriteSessionState) => Partial<WriteSessionState>,
-  ) => {
+  const patchSession = (updater: (prev: WriteSessionState) => Partial<WriteSessionState>) => {
     setSession((prev) => {
-      const base =
-        prev.key === sessionKey ? prev : createSessionBase(sessionKey, targets.length);
+      const base = prev.key === sessionKey ? prev : createSessionBase(sessionKey, targets.length);
       return { ...base, ...updater(base), key: sessionKey };
     });
   };
 
   useEffect(() => {
-    if (!currentItem || !isCurrentCharDone || allRepsDone || autoAdvancePaused) return;
+    if (!currentItem || !isCurrentCharDone || allRepsDone || autoAdvancePaused || !autoAdvanceEnabled) {
+      return;
+    }
     const timer = setTimeout(() => {
-      patchSession((prev) => {
-        if (prev.charIdx + 1 < targets.length) {
-          return {
-            charIdx: prev.charIdx + 1,
-            showOverlay: false,
-            ghostTrigger: 0,
-            autoAdvancePaused: false,
-          };
-        }
-        if (prev.roundIdx + 1 < repsTarget) {
-          return {
-            roundIdx: prev.roundIdx + 1,
-            charIdx: 0,
-            completedChars: targets.map(() => false),
-            showOverlay: false,
-            ghostTrigger: 0,
-            autoAdvancePaused: false,
-          };
-        }
-        return {};
-      });
+      patchSession((prev) => advanceSessionStep(prev, targets, repsTarget));
     }, 900);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     allRepsDone,
+    autoAdvanceEnabled,
     autoAdvancePaused,
     charIdx,
     currentItem,
@@ -156,38 +656,13 @@ export default function WriteScreen(): React.JSX.Element {
 
   const isSplit = width >= 768;
   const canvasSize = isSplit
-    ? Math.max(280, Math.min(440, Math.floor(height - 190), Math.floor(width * 0.46)))
-    : Math.max(250, Math.min(340, Math.floor(width - 40)));
+    ? Math.max(
+        280,
+        Math.min(450, Math.floor(height - 170), Math.floor((Math.min(width, 1040) - 80) * 0.48)),
+      )
+    : Math.max(220, Math.min(340, Math.floor(width - 36), Math.floor(height - 255)));
 
-  if (!currentItem) {
-    return (
-      <View style={[styles.emptyWrap, { backgroundColor: palette.bg }]}>
-        <View
-          style={[
-            styles.emptyCard,
-            { backgroundColor: palette.surface, borderColor: palette.border },
-          ]}
-        >
-          <CheckCircle2 size={36} color={palette.sage} />
-          <Text style={[styles.emptyTitle, { color: palette.ink }]}>
-            Daily writing complete
-          </Text>
-          <Text style={[styles.emptyBody, { color: palette.inkMuted }]}>
-            Your stroke practice for today is finished. Pick any word in the Library for
-            free writing practice.
-          </Text>
-          <Pressable
-            onPress={() => router.push('/library')}
-            style={[styles.primaryBtn, { backgroundColor: palette.accent }]}
-          >
-            <Text style={[styles.primaryBtnText, { color: palette.accentInk }]}>
-              Browse Library
-            </Text>
-          </Pressable>
-        </View>
-      </View>
-    );
-  }
+  if (!currentItem) return <PracticeRecap activity="writing" />;
 
   const activeChar = targets[charIdx] ?? targets[0] ?? currentItem.surface[0] ?? '';
   const activeStrokes = dataset.strokes[activeChar];
@@ -203,50 +678,13 @@ export default function WriteScreen(): React.JSX.Element {
       const nextCompletedRounds = roundDone
         ? Math.max(prev.completedRounds, Math.min(repsTarget, prev.roundIdx + 1))
         : prev.completedRounds;
-      return {
-        completedChars: nextCompleted,
-        completedRounds: nextCompletedRounds,
-      };
-    });
-  };
-
-  const handleAdvanceNow = () => {
-    if (hasNextChar) {
-      patchSession((prev) => ({
-        charIdx: prev.charIdx + 1,
-        showOverlay: false,
-        ghostTrigger: 0,
-        autoAdvancePaused: false,
-      }));
-      return;
-    }
-    if (hasNextRep) {
-      patchSession((prev) => ({
-        roundIdx: prev.roundIdx + 1,
-        charIdx: 0,
-        completedChars: targets.map(() => false),
-        showOverlay: false,
-        ghostTrigger: 0,
-        autoAdvancePaused: false,
-      }));
-    }
-  };
-
-  const handleToggleOverlay = () => {
-    patchSession((prev) => {
-      const nextShow = !prev.showOverlay;
-      return {
-        showOverlay: nextShow,
-        autoAdvancePaused: nextShow ? true : prev.autoAdvancePaused,
-      };
+      return { completedChars: nextCompleted, completedRounds: nextCompletedRounds };
     });
   };
 
   const handleClearCurrent = () => {
     patchSession((prev) => ({
-      completedChars: prev.completedChars.map((done, idx) =>
-        idx === prev.charIdx ? false : done,
-      ),
+      completedChars: prev.completedChars.map((done, idx) => (idx === prev.charIdx ? false : done)),
       completedRounds: Math.min(prev.completedRounds, prev.roundIdx),
       autoAdvancePaused: false,
       showOverlay: false,
@@ -257,324 +695,66 @@ export default function WriteScreen(): React.JSX.Element {
   const handleRate = async (rating: Rating) => {
     if (submitting) return;
     setSubmitting(true);
+    setReviewErrorState(null);
     try {
-      await recordReview(
-        currentItem.id,
-        'writing',
-        rating,
-        Date.now() - itemStartedAt.current,
-      );
-      if (isFreePractice) {
-        router.replace('/write');
-      }
+      await recordReview(currentItem.id, 'writing', rating, Date.now() - itemStartedAt.current);
+      if (isFreePractice) router.replace('/write');
+    } catch (err) {
+      console.error('[Write] Failed to save writing review:', err);
+      setReviewErrorState({
+        key: sessionKey,
+        message: 'Could not save your rating. Try again.',
+      });
     } finally {
       setSubmitting(false);
     }
   };
 
-  const infoPanel = (
-    <View style={[styles.infoColumn, isSplit && styles.infoColumnSplit]}>
-      <View
-        style={[
-          styles.card,
-          { backgroundColor: palette.surface, borderColor: palette.border },
-        ]}
-      >
-        <View style={styles.metaRow}>
-          <View style={[styles.phaseTag, { backgroundColor: palette.accentSoft }]}>
-            <Text style={[styles.phaseTagText, { color: palette.accent }]}>
-              {isFreePractice ? 'Free Practice' : PHASE_META[currentItem.phase].label}
-            </Text>
-          </View>
-          {!isFreePractice ? (
-            <Text style={[styles.queueText, { color: palette.inkMuted }]}>
-              {writingQueue.queue.length} left
-            </Text>
-          ) : (
-            <Pressable onPress={() => router.replace('/write')}>
-              <Text style={[styles.backLink, { color: palette.accent }]}>
-                Back to Daily Queue
-              </Text>
-            </Pressable>
-          )}
-        </View>
-
-        <Text style={[styles.meaning, { color: palette.ink }]}>{currentItem.meaning}</Text>
-        <View style={styles.readingRow}>
-          <Text style={[styles.reading, { color: palette.inkMuted }]}>
-            {currentItem.reading} · {currentItem.romaji}
-          </Text>
-          <Pressable
-            onPress={() => void speakJapanese(currentItem.reading || currentItem.surface)}
-            style={[styles.iconBtn, { borderColor: palette.borderStrong }]}
-          >
-            <Volume2 size={15} color={palette.ink} />
-          </Pressable>
-        </View>
-
-        <View style={styles.repRow}>
-          <Text style={[styles.repLabel, { color: allRepsDone ? palette.sage : palette.ink }]}>
-            {allRepsDone
-              ? `稽古 · Completed ${repsTarget} / ${repsTarget}`
-              : `稽古 · Rep ${roundIdx + 1} / ${repsTarget}`}
-          </Text>
-          <View style={styles.repPips}>
-            {Array.from({ length: repsTarget }, (_, idx) => {
-              const isDone = idx < completedRounds;
-              const isActive = !allRepsDone && idx === roundIdx;
-              return (
-                <View
-                  key={idx}
-                  style={[
-                    styles.repPip,
-                    {
-                      backgroundColor: isDone
-                        ? palette.sageSoft
-                        : isActive
-                          ? palette.indigoSoft
-                          : palette.bg,
-                      borderColor: isDone
-                        ? palette.sage
-                        : isActive
-                          ? palette.indigo
-                          : palette.border,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.repPipText,
-                      {
-                        color: isDone
-                          ? palette.sage
-                          : isActive
-                            ? palette.indigo
-                            : palette.inkMuted,
-                      },
-                    ]}
-                  >
-                    {idx + 1}
-                  </Text>
-                </View>
-              );
-            })}
-          </View>
-        </View>
-
-        <View style={styles.stepperRow}>
-          {targets.map((ch, idx) => {
-            const isActive = idx === charIdx;
-            const isDone = Boolean(completedChars[idx]);
-            return (
-              <React.Fragment key={`${ch}-${idx}`}>
-                <Pressable
-                  onPress={() =>
-                    patchSession(() => ({
-                      charIdx: idx,
-                      showOverlay: false,
-                      autoAdvancePaused: false,
-                    }))
-                  }
-                  style={[
-                    styles.stepBox,
-                    {
-                      backgroundColor: isDone
-                        ? palette.sageSoft
-                        : isActive
-                          ? palette.accentSoft
-                          : palette.bg,
-                      borderColor: isDone
-                        ? palette.sage
-                        : isActive
-                          ? palette.accent
-                          : palette.border,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.stepChar,
-                      {
-                        color: isDone
-                          ? palette.sage
-                          : isActive
-                            ? palette.accent
-                            : palette.inkMuted,
-                      },
-                    ]}
-                  >
-                    {isDone || isActive ? ch : '□'}
-                  </Text>
-                </Pressable>
-                {idx < targets.length - 1 ? (
-                  <Text style={{ color: palette.inkFaint }}>→</Text>
-                ) : null}
-              </React.Fragment>
-            );
-          })}
-        </View>
-
-        <View style={styles.controlsGrid}>
-          <Pressable
-            onPress={() => patchSession((prev) => ({ ghostTrigger: prev.ghostTrigger + 1 }))}
-            style={[styles.ctrlBtn, { borderColor: palette.borderStrong }]}
-          >
-            <Play size={14} color={palette.accent} />
-            <Text style={[styles.ctrlText, { color: palette.ink }]}>Ghost Demo</Text>
-          </Pressable>
-
-          <Pressable
-            onPress={handleClearCurrent}
-            style={[styles.ctrlBtn, { borderColor: palette.borderStrong }]}
-          >
-            <RotateCcw size={14} color={palette.ink} />
-            <Text style={[styles.ctrlText, { color: palette.ink }]}>Clear</Text>
-          </Pressable>
-
-          <Pressable
-            onPress={() => void updateSettings({ pencilOnly: !settings.pencilOnly })}
-            style={[
-              styles.ctrlBtn,
-              {
-                borderColor: settings.pencilOnly ? palette.accent : palette.borderStrong,
-                backgroundColor: settings.pencilOnly ? palette.accentSoft : 'transparent',
-              },
-            ]}
-          >
-            <PenTool size={14} color={settings.pencilOnly ? palette.accent : palette.ink} />
-            <Text
-              style={[
-                styles.ctrlText,
-                { color: settings.pencilOnly ? palette.accent : palette.ink },
-              ]}
-            >
-              Pencil Only
-            </Text>
-          </Pressable>
-
-          {currentItem.phase !== 'hiragana' && currentItem.phase !== 'katakana' ? (
-            <Pressable
-              onPress={() => void updateSettings({ writeFullWord: !settings.writeFullWord })}
-              style={[
-                styles.ctrlBtn,
-                {
-                  borderColor: settings.writeFullWord ? palette.sage : palette.borderStrong,
-                  backgroundColor: settings.writeFullWord ? palette.sageSoft : 'transparent',
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.ctrlText,
-                  { color: settings.writeFullWord ? palette.sage : palette.ink },
-                ]}
-              >
-                Full Word
-              </Text>
-            </Pressable>
-          ) : null}
-
-          {isSplit ? (
-            <Pressable
-              onPress={() => void updateSettings({ leftHanded: !settings.leftHanded })}
-              style={[
-                styles.ctrlBtn,
-                {
-                  borderColor: settings.leftHanded ? palette.accent : palette.borderStrong,
-                  backgroundColor: settings.leftHanded ? palette.accentSoft : 'transparent',
-                },
-              ]}
-            >
-              <ArrowLeftRight
-                size={14}
-                color={settings.leftHanded ? palette.accent : palette.ink}
-              />
-              <Text
-                style={[
-                  styles.ctrlText,
-                  { color: settings.leftHanded ? palette.accent : palette.ink },
-                ]}
-              >
-                {settings.leftHanded ? 'Left-Handed' : 'Flip Side'}
-              </Text>
-            </Pressable>
-          ) : null}
-        </View>
-
-        {isCurrentCharDone ? (
-          <View style={[styles.doneBanner, { borderTopColor: palette.border }]}>
-            <View style={styles.doneHeader}>
-              <Text style={[styles.doneTitle, { color: palette.sage }]}>
-                {allRepsDone ? (
-                  <>
-                    All {repsTarget} / {repsTarget} reps complete
-                  </>
-                ) : hasNextChar ? (
-                  <>
-                    Character <Text style={{ fontFamily: FONTS.jpSemiBold }}>{activeChar}</Text>{' '}
-                    complete
-                  </>
-                ) : (
-                  <>
-                    Rep {roundIdx + 1} / {repsTarget} complete
-                  </>
-                )}
-              </Text>
-              <Pressable
-                onPress={handleToggleOverlay}
-                style={[
-                  styles.ctrlBtn,
-                  {
-                    borderColor: showOverlay ? palette.accent : palette.borderStrong,
-                    backgroundColor: showOverlay ? palette.accentSoft : 'transparent',
-                  },
-                ]}
-              >
-                <Eye size={14} color={showOverlay ? palette.accent : palette.ink} />
-                <Text
-                  style={[
-                    styles.ctrlText,
-                    { color: showOverlay ? palette.accent : palette.ink },
-                  ]}
-                >
-                  {showOverlay ? 'Hide Guide' : 'Reference Overlay'}
-                </Text>
-              </Pressable>
-            </View>
-
-            {!allRepsDone && (hasNextChar || hasNextRep) ? (
-              <Pressable
-                onPress={handleAdvanceNow}
-                style={[styles.primaryBtn, { backgroundColor: palette.indigo }]}
-              >
-                <Text style={[styles.primaryBtnText, { color: palette.indigoInk }]}>
-                  {hasNextChar ? (
-                    <>
-                      Next Character (
-                      <Text style={{ fontFamily: FONTS.jpSemiBold }}>{targets[charIdx + 1]}</Text>)
-                    </>
-                  ) : (
-                    `Next Rep (${roundIdx + 2}/${repsTarget})`
-                  )}
-                </Text>
-                <ArrowRight size={15} color={palette.indigoInk} />
-              </Pressable>
-            ) : null}
-
-            {allRepsDone ? (
-              <View style={styles.rateSection}>
-                <Text style={[styles.ratePrompt, { color: palette.inkMuted }]}>
-                  Rate how easily you recalled{' '}
-                  <Text style={{ fontFamily: FONTS.jpRegular }}>{currentItem.surface}</Text>:
-                </Text>
-                <RatingBar palette={palette} onRate={handleRate} disabled={submitting} />
-              </View>
-            ) : null}
-          </View>
-        ) : null}
-      </View>
-    </View>
+  const controlsNode = (
+    <WriteControlBar
+      itemPhase={currentItem.phase}
+      isSplit={isSplit}
+      pencilOnly={settings.pencilOnly}
+      writeFullWord={settings.writeFullWord}
+      leftHanded={settings.leftHanded}
+      autoAdvanceEnabled={autoAdvanceEnabled}
+      palette={palette}
+      guide={trace}
+      onGuide={() => setTrace(value => !value)}
+      onPlayStroke={() => patchSession((prev) => ({ ghostTrigger: prev.ghostTrigger + 1 }))}
+      onClear={handleClearCurrent}
+      onToggleAutoNext={() => setAutoAdvancePref(!autoAdvanceEnabled)}
+      onTogglePencilOnly={() => void updateSettings({ pencilOnly: !settings.pencilOnly })}
+      onToggleFullWord={() => void updateSettings({ writeFullWord: !settings.writeFullWord })}
+      onToggleLeftHanded={() => void updateSettings({ leftHanded: !settings.leftHanded })}
+    />
   );
+
+  const doneBannerNode = isCurrentCharDone ? (
+    <CompletionBanner
+      item={currentItem}
+      activeChar={activeChar}
+      nextChar={targets[charIdx + 1]}
+      repsTarget={repsTarget}
+      roundIdx={roundIdx}
+      allRepsDone={allRepsDone}
+      hasNextChar={hasNextChar}
+      hasNextRep={hasNextRep}
+      showOverlay={showOverlay}
+      submitting={submitting}
+      reviewError={reviewError}
+      palette={palette}
+      position={isSplit ? 'bottom' : 'top'}
+      onToggleOverlay={() =>
+        patchSession((prev) => {
+          const nextShow = !prev.showOverlay;
+          return { showOverlay: nextShow, autoAdvancePaused: nextShow ? true : prev.autoAdvancePaused };
+        })
+      }
+      onAdvanceNow={() => patchSession((prev) => advanceSessionStep(prev, targets, repsTarget))}
+      onRate={(rating) => void handleRate(rating)}
+    />
+  ) : null;
 
   const canvasPanel = (
     <View style={styles.canvasColumn}>
@@ -585,7 +765,7 @@ export default function WriteScreen(): React.JSX.Element {
         palette={palette}
         pencilOnly={settings.pencilOnly}
         size={canvasSize}
-        showReferenceOverlay={showOverlay}
+        showReferenceOverlay={isCurrentCharDone ? showOverlay : trace}
         ghostTrigger={ghostTrigger}
         onCharacterComplete={handleCharacterComplete}
       />
@@ -593,87 +773,229 @@ export default function WriteScreen(): React.JSX.Element {
   );
 
   return (
-    <ScrollView
-      style={[styles.scroll, { backgroundColor: palette.bg }]}
-      contentContainerStyle={styles.container}
-    >
-      <View
-        style={[
-          styles.layout,
-          isSplit && {
-            flexDirection: settings.leftHanded ? 'row-reverse' : 'row',
-            alignItems: 'flex-start',
-          },
-        ]}
+    <View style={[styles.screen, { backgroundColor: palette.bg }]}>
+      <ShinkaiAmbientWash palette={palette} />
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={[styles.container, !isSplit && styles.containerCompact]}
+        {...WEB_MAIN_PROPS}
       >
-        {infoPanel}
-        {canvasPanel}
-      </View>
-    </ScrollView>
+        {isSplit ? (
+          <View
+            style={[
+              styles.splitLayout,
+              { flexDirection: settings.leftHanded ? 'row-reverse' : 'row' },
+            ]}
+          >
+            <View style={styles.infoColumnSplit}>
+              <View style={[styles.card, { backgroundColor: palette.surface }, cardShadowStyle(palette)]}>
+                <Image source={scenes.writing} style={styles.writeArt} />
+                <PromptHeaderBlock
+                  item={currentItem}
+                  isFreePractice={isFreePractice}
+                  remaining={writingQueue.queue.length}
+                  palette={palette}
+                  compact={false}
+                  onBackToQueue={() => router.replace('/write')}
+                />
+                <RepTrackerRow
+                  repsTarget={repsTarget}
+                  roundIdx={roundIdx}
+                  completedRounds={completedRounds}
+                  allRepsDone={allRepsDone}
+                  palette={palette}
+                  compact={false}
+                />
+                <CharStepperRow
+                  targets={targets}
+                  charIdx={charIdx}
+                  completedChars={completedChars}
+                  palette={palette}
+                  compact={false}
+                  onSelectChar={(idx) =>
+                    patchSession(() => ({
+                      charIdx: idx,
+                      showOverlay: false,
+                      autoAdvancePaused: false,
+                    }))
+                  }
+                />
+                {controlsNode}
+                {doneBannerNode}
+              </View>
+            </View>
+            {canvasPanel}
+          </View>
+        ) : (
+          <View style={styles.mobileLayout}>
+            <View
+              style={[
+                styles.compactHeaderCard,
+                { backgroundColor: palette.surface },
+                cardShadowStyle(palette),
+              ]}
+            >
+              <PromptHeaderBlock
+                item={currentItem}
+                isFreePractice={isFreePractice}
+                remaining={writingQueue.queue.length}
+                palette={palette}
+                compact
+                onBackToQueue={() => router.replace('/write')}
+              />
+              <View style={styles.mobileProgressInline}>
+                <RepTrackerRow
+                  repsTarget={repsTarget}
+                  roundIdx={roundIdx}
+                  completedRounds={completedRounds}
+                  allRepsDone={allRepsDone}
+                  palette={palette}
+                  compact
+                />
+                <CharStepperRow
+                  targets={targets}
+                  charIdx={charIdx}
+                  completedChars={completedChars}
+                  palette={palette}
+                  compact
+                  onSelectChar={(idx) =>
+                    patchSession(() => ({
+                      charIdx: idx,
+                      showOverlay: false,
+                      autoAdvancePaused: false,
+                    }))
+                  }
+                />
+              </View>
+            </View>
+            {canvasPanel}
+            <View
+              style={[
+                styles.mobileControlsCard,
+                { backgroundColor: palette.surface },
+                cardShadowStyle(palette),
+              ]}
+            >
+              {doneBannerNode}
+              {controlsNode}
+            </View>
+          </View>
+        )}
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    position: 'relative',
+  },
   scroll: {
     flex: 1,
   },
   container: {
-    paddingHorizontal: 18,
-    paddingTop: 18,
+    paddingHorizontal: 20,
+    paddingTop: 20,
     paddingBottom: 34,
-    maxWidth: 1080,
+    maxWidth: 1040,
     width: '100%',
     alignSelf: 'center',
   },
-  layout: {
-    flexDirection: 'column',
-    gap: 18,
-    alignItems: 'center',
+  containerCompact: {
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    paddingBottom: 28,
   },
-  infoColumn: {
+  splitLayout: {
+    width: '100%',
+    alignItems: 'flex-start',
+    justifyContent: 'center',
+    gap: 24,
+  },
+  mobileLayout: {
     width: '100%',
     maxWidth: 480,
+    alignSelf: 'center',
+    alignItems: 'center',
+    gap: 10,
   },
   infoColumnSplit: {
     flex: 1,
-    maxWidth: 460,
+    maxWidth: 480,
+    minWidth: 300,
   },
   canvasColumn: {
     alignItems: 'center',
     justifyContent: 'center',
   },
+  writeArt: { width: '100%', height: 96, borderRadius: 14 },
   card: {
-    borderRadius: 5,
-    borderWidth: 1,
-    padding: 18,
-    gap: 14,
+    borderRadius: 22,
+    padding: 20,
+    gap: 16,
+  },
+  compactHeaderCard: {
+    width: '100%',
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  mobileProgressInline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  mobileControlsCard: {
+    width: '100%',
+    borderRadius: 14,
+    padding: 14,
+    gap: 12,
+  },
+  promptBlock: {
+    gap: 10,
+  },
+  promptBlockCompact: {
+    gap: 6,
   },
   metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
   },
   phaseTag: {
     paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 4,
+    paddingVertical: 3,
+    borderRadius: 999,
+    borderWidth: 1,
   },
   phaseTagText: {
     fontFamily: FONTS.sansMedium,
     fontSize: 12,
+    lineHeight: 16,
   },
   queueText: {
     fontFamily: FONTS.sansMedium,
     fontSize: 12,
+    lineHeight: 16,
     fontVariant: ['tabular-nums'],
+  },
+  backLinkBtn: {
+    minHeight: 36,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    justifyContent: 'center',
   },
   backLink: {
     fontFamily: FONTS.sansMedium,
     fontSize: 12,
-  },
-  meaning: {
-    fontFamily: FONTS.serifBold,
-    fontSize: 24,
+    lineHeight: 16,
   },
   readingRow: {
     flexDirection: 'row',
@@ -681,15 +1003,35 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 10,
   },
+  promptTextCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  meaning: {
+    fontFamily: FONTS.serifBold,
+    fontSize: 24,
+    lineHeight: 30,
+  },
+  meaningCompact: {
+    fontFamily: FONTS.serifBold,
+    fontSize: 19,
+    lineHeight: 24,
+  },
   reading: {
     fontFamily: FONTS.jpRegular,
     fontSize: 17,
-    flex: 1,
+    lineHeight: 23,
   },
-  iconBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 4,
+  readingCompact: {
+    fontFamily: FONTS.jpRegular,
+    fontSize: 14,
+    lineHeight: 19,
+  },
+  audioIconBtn: {
+    minWidth: 40,
+    minHeight: 43,
+    borderRadius: 8,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -704,24 +1046,35 @@ const styles = StyleSheet.create({
   repLabel: {
     fontFamily: FONTS.sansMedium,
     fontSize: 12,
+    lineHeight: 16,
     fontVariant: ['tabular-nums'],
   },
   repPips: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
   },
   repPip: {
     width: 24,
     height: 24,
-    borderRadius: 3,
+    borderRadius: 6,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  repPipCompact: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   repPipText: {
     fontFamily: FONTS.sansMedium,
-    fontSize: 11,
+    fontSize: 12,
+    lineHeight: 15,
     fontVariant: ['tabular-nums'],
   },
   stepperRow: {
@@ -729,19 +1082,48 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flexWrap: 'wrap',
     gap: 8,
-    paddingVertical: 4,
+    paddingVertical: 2,
+  },
+  stepperRowCompact: {
+    gap: 5,
+    paddingVertical: 0,
   },
   stepBox: {
-    width: 44,
-    height: 44,
-    borderRadius: 4,
+    minWidth: 44,
+    minHeight: 44,
+    borderRadius: 8,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
+    position: 'relative',
+  },
+  stepBoxCompact: {
+    minWidth: 38,
+    minHeight: 38,
+    borderRadius: 8,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  stepCheckBadge: {
+    position: 'absolute',
+    top: 2,
+    right: 2,
   },
   stepChar: {
     fontFamily: FONTS.jpSemiBold,
     fontSize: 22,
+    lineHeight: 28,
+  },
+  stepCharCompact: {
+    fontFamily: FONTS.jpSemiBold,
+    fontSize: 18,
+    lineHeight: 22,
+  },
+  stepArrow: {
+    fontFamily: FONTS.sansRegular,
+    fontSize: 14,
   },
   controlsGrid: {
     flexDirection: 'row',
@@ -749,22 +1131,32 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   ctrlBtn: {
+    flexGrow: 1,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 6,
-    paddingHorizontal: 11,
+    minHeight: 43,
+    paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 4,
+    borderRadius: 8,
     borderWidth: 1,
   },
   ctrlText: {
     fontFamily: FONTS.sansMedium,
-    fontSize: 12,
+    fontSize: 14,
+    lineHeight: 18,
   },
   doneBanner: {
+    gap: 12,
+  },
+  doneBannerBottom: {
     borderTopWidth: 1,
     paddingTop: 14,
-    gap: 12,
+  },
+  doneBannerTop: {
+    borderBottomWidth: 1,
+    paddingBottom: 14,
   },
   doneHeader: {
     flexDirection: 'row',
@@ -773,53 +1165,50 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 8,
   },
+  doneTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
   doneTitle: {
     fontFamily: FONTS.sansMedium,
     fontSize: 14,
+    lineHeight: 20,
+    fontVariant: ['tabular-nums'],
+  },
+  jpSemiBoldInline: {
+    fontFamily: FONTS.jpSemiBold,
+  },
+  jpRegularInline: {
+    fontFamily: FONTS.jpRegular,
   },
   rateSection: {
     gap: 8,
   },
   ratePrompt: {
     fontFamily: FONTS.sansRegular,
-    fontSize: 12,
+    fontSize: 14,
+    lineHeight: 18,
+  },
+  errorText: {
+    fontFamily: FONTS.sansMedium,
+    fontSize: 14,
+    lineHeight: 18,
+    textAlign: 'center',
   },
   primaryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
+    minHeight: 44,
     paddingVertical: 11,
-    paddingHorizontal: 16,
-    borderRadius: 4,
+    paddingHorizontal: 18,
+    borderRadius: 8,
   },
   primaryBtnText: {
     fontFamily: FONTS.sansMedium,
     fontSize: 14,
-  },
-  emptyWrap: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 24,
-  },
-  emptyCard: {
-    maxWidth: 420,
-    width: '100%',
-    borderRadius: 5,
-    borderWidth: 1,
-    padding: 28,
-    alignItems: 'center',
-    gap: 12,
-  },
-  emptyTitle: {
-    fontFamily: FONTS.serifBold,
-    fontSize: 21,
-  },
-  emptyBody: {
-    fontFamily: FONTS.sansRegular,
-    fontSize: 14,
-    textAlign: 'center',
     lineHeight: 20,
   },
 });

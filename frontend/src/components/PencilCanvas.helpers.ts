@@ -6,6 +6,7 @@ import {
   type InkPoint,
   type Point2D,
 } from '../engine';
+import type { ThemePalette } from '../theme/tokens';
 
 export function normalizeInkPoint(
   x: number,
@@ -40,11 +41,15 @@ export function buildPixelBrushSvgPath(points: InkPoint[], size: number): string
 }
 
 export function extractNormalizedPolylines(
-  strokes: CharacterStrokes | undefined,
+  strokes: CharacterStrokes | readonly string[] | undefined,
 ): Point2D[][] {
   if (!strokes) return [];
-  const vb = strokes.viewBox || 109;
-  return strokes.paths.map((d) => parseSvgPath(d, vb).points);
+  if (Array.isArray(strokes)) {
+    return strokes.map((d) => parseSvgPath(d, 109).points);
+  }
+  const data = strokes as CharacterStrokes;
+  const vb = data.viewBox || 109;
+  return data.paths.map((d) => parseSvgPath(d, vb).points);
 }
 
 export function polylineToPixelSvgPath(points: Point2D[], size: number): string {
@@ -68,4 +73,24 @@ export function formatRejectionMessage(reason: string, hint?: string): string {
     default:
       return 'Try again';
   }
+}
+
+export function resolveCanvasBorderColor(
+  palette: ThemePalette,
+  isComplete: boolean,
+  feedbackTone?: 'error' | 'ok',
+): string {
+  if (feedbackTone === 'error') return palette.danger;
+  if (isComplete) return palette.success;
+  return palette.borderStrong;
+}
+
+export function formatStrokeCounter(
+  currentStrokeIdx: number,
+  totalStrokes: number,
+  isComplete: boolean,
+): string {
+  if (totalStrokes <= 0) return 'No stroke data';
+  const displayed = Math.min(currentStrokeIdx + (isComplete ? 0 : 1), totalStrokes);
+  return `Stroke ${displayed} / ${totalStrokes}`;
 }

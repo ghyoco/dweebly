@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, StyleSheet, Text, View } from 'react-native';
+import { Animated, Platform, StyleSheet, Text, View } from 'react-native';
+import { AlertCircle, Check } from 'lucide-react-native';
 import {
   evaluateStroke,
   samplePathAtProgress,
@@ -8,28 +9,37 @@ import {
   type InkPoint,
   type Point2D,
 } from '../engine';
+import { useReducedMotion } from '../hooks/useReducedMotion';
+import { cardShadowStyle, FONTS, type ThemePalette } from '../theme/tokens';
 import {
   buildPixelBrushSvgPath,
   extractNormalizedPolylines,
   formatRejectionMessage,
+  formatStrokeCounter,
   normalizeInkPoint,
+  resolveCanvasBorderColor,
 } from './PencilCanvas.helpers';
-import type { AcceptedStroke, PencilCanvasProps } from './PencilCanvas.types';
-import { FONTS } from '../theme/tokens';
+import type { AcceptedStroke, CanvasFeedback, PencilCanvasProps } from './PencilCanvas.types';
+
+const WEB_STATUS_PROPS =
+  Platform.OS === 'web' ? ({ role: 'status' } as Record<string, unknown>) : undefined;
+
+const DECORATIVE_PROPS = {
+  accessible: false,
+  importantForAccessibility: 'no-hide-descendants' as const,
+  ...(Platform.OS === 'web' ? ({ 'aria-hidden': true } as Record<string, unknown>) : undefined),
+};
 
 function drawGenkoGrid(
   ctx: CanvasRenderingContext2D,
   size: number,
-  gridColor: string,
-  borderColor: string,
+  gridLineColor: string,
+  gridInnerBorderColor: string,
 ): void {
   const half = size / 2;
   ctx.save();
-  ctx.strokeStyle = borderColor;
+  ctx.strokeStyle = gridLineColor;
   ctx.lineWidth = 1;
-  ctx.strokeRect(0.5, 0.5, size - 1, size - 1);
-
-  ctx.strokeStyle = gridColor;
   ctx.setLineDash([6, 6]);
   ctx.beginPath();
   ctx.moveTo(half, 10);
@@ -39,7 +49,7 @@ function drawGenkoGrid(
   ctx.stroke();
 
   ctx.setLineDash([]);
-  ctx.globalAlpha = 0.45;
+  ctx.strokeStyle = gridInnerBorderColor;
   ctx.strokeRect(size * 0.12, size * 0.12, size * 0.76, size * 0.76);
   ctx.restore();
 }
@@ -66,11 +76,22 @@ function drawPolyline(
   ctx.restore();
 }
 
-function drawBrushPath(
+function drawDot(
   ctx: CanvasRenderingContext2D,
-  svgPath: string,
+  pt: Point2D,
+  size: number,
+  radius: number,
   color: string,
 ): void {
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(pt.x * size, pt.y * size, radius, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawBrushPath(ctx: CanvasRenderingContext2D, svgPath: string, color: string): void {
   if (!svgPath || typeof Path2D === 'undefined') return;
   ctx.save();
   ctx.fillStyle = color;
@@ -78,7 +99,80 @@ function drawBrushPath(
   ctx.restore();
 }
 
+function drawGhostGuide(
+  ctx: CanvasRenderingContext2D,
+  activeRef: Point2D[],
+  size: number,
+  palette: ThemePalette,
+  showAutoGhost: boolean,
+  ghostProgress: number | null,
+): void {
+  if (showAutoGhost) {
+    drawPolyline(ctx, activeRef, size, palette.ghostStroke, Math.max(6, size * 0.032));
+  }
+  if (ghostProgress !== null) {
+    const tip = samplePathAtProgress(activeRef, ghostProgress);
+    const partial = slicePathByProgress(activeRef, ghostProgress);
+    drawPolyline(ctx, partial, size, palette.ghostCurrent, Math.max(6, size * 0.032));
+    drawDot(ctx, tip, size, 6, palette.primary);
+  } else if (showAutoGhost && activeRef[0]) {
+    drawDot(ctx, activeRef[0], size, 5, palette.primary);
+  }
+}
+
+function releaseCaptureSafely(canvas: HTMLCanvasElement | null, pointerId: number): void {
+  if (!canvas) return;
+  try {
+    if (canvas.hasPointerCapture?.(pointerId)) {
+      canvas.releasePointerCapture(pointerId);
+    }
+  } catch (err) {
+    if (__DEV__) console.warn('[PencilCanvas.web] releasePointerCapture skipped:', err);
+  }
+}
+
+function CanvasFooter({
+  currentStrokeIdx,
+  totalStrokes,
+  isComplete,
+  feedback,
+  palette,
+}: {
+  currentStrokeIdx: number;
+  totalStrokes: number;
+  isComplete: boolean;
+  feedback: CanvasFeedback | null;
+  palette: ThemePalette;
+}): React.JSX.Element {
+  const isError = feedback?.tone === 'error';
+  const pillColor = isError ? palette.danger : palette.success;
+  const pillBg = isError ? palette.dangerSoft : palette.successSoft;
+
+  return (
+    <View style={styles.footerRow}>
+      <Text style={[styles.counter, { color: palette.inkMuted }]}>
+        {formatStrokeCounter(currentStrokeIdx, totalStrokes, isComplete)}
+      </Text>
+      <View accessibilityLiveRegion="polite" {...WEB_STATUS_PROPS}>
+        {feedback ? (
+          <View style={[styles.pill, { backgroundColor: pillBg, borderColor: pillColor }]}>
+            <View {...DECORATIVE_PROPS}>
+              {isError ? (
+                <AlertCircle size={13} color={pillColor} strokeWidth={1.75} />
+              ) : (
+                <Check size={13} color={pillColor} strokeWidth={2} />
+              )}
+            </View>
+            <Text style={[styles.pillText, { color: pillColor }]}>{feedback.text}</Text>
+          </View>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
 function PencilCanvasInner({
+  char,
   strokes,
   palette,
   pencilOnly,
@@ -90,14 +184,18 @@ function PencilCanvasInner({
   onStrokeRejected,
   onCharacterComplete,
 }: PencilCanvasProps): React.JSX.Element {
+  const reducedMotion = useReducedMotion();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const activeStrokeRef = useRef<InkPoint[]>([]);
   const activePointerIdRef = useRef<number | null>(null);
+  const rejectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const ghostTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const ghostRafRef = useRef<number>(0);
   const [shakeAnim] = useState(() => new Animated.Value(0));
 
   const [acceptedStrokes, setAcceptedStrokes] = useState<AcceptedStroke[]>([]);
   const [consecutiveMisses, setConsecutiveMisses] = useState(0);
-  const [feedback, setFeedback] = useState<{ text: string; tone: 'error' | 'ok' } | null>(null);
+  const [feedback, setFeedback] = useState<CanvasFeedback | null>(null);
   const [rejectFlashPath, setRejectFlashPath] = useState<string | null>(null);
   const [ghostProgress, setGhostProgress] = useState<number | null>(null);
   const [livePath, setLivePath] = useState<string>('');
@@ -107,22 +205,37 @@ function PencilCanvasInner({
   const currentStrokeIdx = acceptedStrokes.length;
   const isComplete = totalStrokes > 0 && currentStrokeIdx >= totalStrokes;
 
+  useEffect(() => {
+    return () => {
+      if (rejectTimerRef.current) clearTimeout(rejectTimerRef.current);
+      if (ghostTimerRef.current) clearTimeout(ghostTimerRef.current);
+      if (ghostRafRef.current) cancelAnimationFrame(ghostRafRef.current);
+    };
+  }, []);
+
   const startGhostAnimation = useCallback(() => {
     if (isComplete || !referencePolylines[currentStrokeIdx]) return;
-    let rafId = 0;
+    if (ghostTimerRef.current) clearTimeout(ghostTimerRef.current);
+    if (ghostRafRef.current) cancelAnimationFrame(ghostRafRef.current);
     const start = performance.now();
     const duration = 950;
     const step = (now: number) => {
       const t = Math.min(1, (now - start) / duration);
       setGhostProgress(t);
       if (t < 1) {
-        rafId = requestAnimationFrame(step);
+        ghostRafRef.current = requestAnimationFrame(step);
       } else {
-        setTimeout(() => setGhostProgress(null), 420);
+        ghostRafRef.current = 0;
+        ghostTimerRef.current = setTimeout(() => setGhostProgress(null), 420);
       }
     };
-    rafId = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(rafId);
+    ghostRafRef.current = requestAnimationFrame(step);
+    return () => {
+      if (ghostRafRef.current) {
+        cancelAnimationFrame(ghostRafRef.current);
+        ghostRafRef.current = 0;
+      }
+    };
   }, [currentStrokeIdx, isComplete, referencePolylines]);
 
   useEffect(() => {
@@ -131,29 +244,30 @@ function PencilCanvasInner({
   }, [ghostTrigger, startGhostAnimation]);
 
   const triggerShake = useCallback(() => {
+    if (reducedMotion) return;
+    const useNativeDriver = Platform.OS !== 'web';
     shakeAnim.setValue(0);
     Animated.sequence([
-      Animated.timing(shakeAnim, { toValue: 7, duration: 45, useNativeDriver: true }),
-      Animated.timing(shakeAnim, { toValue: -7, duration: 55, useNativeDriver: true }),
-      Animated.timing(shakeAnim, { toValue: 4, duration: 45, useNativeDriver: true }),
-      Animated.timing(shakeAnim, { toValue: 0, duration: 45, useNativeDriver: true }),
+      Animated.timing(shakeAnim, { toValue: 7, duration: 45, useNativeDriver }),
+      Animated.timing(shakeAnim, { toValue: -7, duration: 55, useNativeDriver }),
+      Animated.timing(shakeAnim, { toValue: 4, duration: 45, useNativeDriver }),
+      Animated.timing(shakeAnim, { toValue: 0, duration: 45, useNativeDriver }),
     ]).start();
-  }, [shakeAnim]);
+  }, [reducedMotion, shakeAnim]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
 
     const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
     canvas.width = Math.round(size * dpr);
     canvas.height = Math.round(size * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    ctx.fillStyle = palette.surface;
+    ctx.fillStyle = palette.canvasPaper;
     ctx.fillRect(0, 0, size, size);
-    drawGenkoGrid(ctx, size, palette.gridLine, palette.border);
+    drawGenkoGrid(ctx, size, palette.gridLine, palette.gridInnerBorder);
 
     if (showReferenceOverlay) {
       referencePolylines.forEach((poly) => {
@@ -164,38 +278,14 @@ function PencilCanvasInner({
     const showAutoGhost = !isComplete && shouldShowProgressiveHint(consecutiveMisses);
     const activeRef = referencePolylines[currentStrokeIdx];
     if (activeRef && (showAutoGhost || ghostProgress !== null)) {
-      if (showAutoGhost) {
-        drawPolyline(ctx, activeRef, size, palette.ghostStroke, Math.max(6, size * 0.032));
-      }
-      if (ghostProgress !== null) {
-        const tip = samplePathAtProgress(activeRef, ghostProgress);
-        const partial = slicePathByProgress(activeRef, ghostProgress);
-        drawPolyline(ctx, partial, size, palette.ghostCurrent, Math.max(6, size * 0.032));
-        ctx.save();
-        ctx.fillStyle = palette.accent;
-        ctx.beginPath();
-        ctx.arc(tip.x * size, tip.y * size, 6, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      } else if (showAutoGhost && activeRef[0]) {
-        ctx.save();
-        ctx.fillStyle = palette.accent;
-        ctx.beginPath();
-        ctx.arc(activeRef[0].x * size, activeRef[0].y * size, 5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
+      drawGhostGuide(ctx, activeRef, size, palette, showAutoGhost, ghostProgress);
     }
 
     for (const stroke of acceptedStrokes) {
-      drawBrushPath(ctx, stroke.svgPath, palette.ink);
+      drawBrushPath(ctx, stroke.svgPath, palette.canvasInk);
     }
-    if (rejectFlashPath) {
-      drawBrushPath(ctx, rejectFlashPath, palette.accent);
-    }
-    if (livePath) {
-      drawBrushPath(ctx, livePath, palette.ink);
-    }
+    if (rejectFlashPath) drawBrushPath(ctx, rejectFlashPath, palette.danger);
+    if (livePath) drawBrushPath(ctx, livePath, palette.canvasInk);
   }, [
     acceptedStrokes,
     consecutiveMisses,
@@ -213,9 +303,13 @@ function PencilCanvasInner({
   const toCanvasPoint = useCallback(
     (ev: PointerEvent, canvas: HTMLCanvasElement): InkPoint => {
       const rect = canvas.getBoundingClientRect();
-      const x = ev.clientX - rect.left;
-      const y = ev.clientY - rect.top;
-      return normalizeInkPoint(x, y, size, ev.pressure, ev.timeStamp);
+      return normalizeInkPoint(
+        ev.clientX - rect.left,
+        ev.clientY - rect.top,
+        size,
+        ev.pressure,
+        ev.timeStamp,
+      );
     },
     [size],
   );
@@ -237,22 +331,20 @@ function PencilCanvasInner({
         setConsecutiveMisses(0);
         setFeedback({ text: `Stroke ${nextCount}/${totalStrokes}`, tone: 'ok' });
         onStrokeAccepted?.(nextCount, totalStrokes);
-        if (nextCount >= totalStrokes) {
-          onCharacterComplete?.();
-        }
-      } else {
-        const nextMisses = consecutiveMisses + 1;
-        const msg = formatRejectionMessage(res.reason, res.hint);
-        setConsecutiveMisses(nextMisses);
-        setFeedback({ text: msg, tone: 'error' });
-        setRejectFlashPath(svgPath);
-        triggerShake();
-        setTimeout(() => setRejectFlashPath(null), 340);
-        if (shouldShowProgressiveHint(nextMisses)) {
-          startGhostAnimation();
-        }
-        onStrokeRejected?.(msg, nextMisses);
+        if (nextCount >= totalStrokes) onCharacterComplete?.();
+        return;
       }
+
+      const nextMisses = consecutiveMisses + 1;
+      const msg = formatRejectionMessage(res.reason, res.hint);
+      setConsecutiveMisses(nextMisses);
+      setFeedback({ text: msg, tone: 'error' });
+      setRejectFlashPath(svgPath);
+      triggerShake();
+      if (rejectTimerRef.current) clearTimeout(rejectTimerRef.current);
+      rejectTimerRef.current = setTimeout(() => setRejectFlashPath(null), 340);
+      if (!reducedMotion && shouldShowProgressiveHint(nextMisses)) startGhostAnimation();
+      onStrokeRejected?.(msg, nextMisses);
     },
     [
       consecutiveMisses,
@@ -260,6 +352,7 @@ function PencilCanvasInner({
       onCharacterComplete,
       onStrokeAccepted,
       onStrokeRejected,
+      reducedMotion,
       size,
       startGhostAnimation,
       strokes,
@@ -309,15 +402,7 @@ function PencilCanvasInner({
     (e: React.PointerEvent<HTMLCanvasElement>) => {
       if (activePointerIdRef.current !== e.pointerId) return;
       const canvas = canvasRef.current;
-      if (canvas) {
-        try {
-          if (canvas.hasPointerCapture?.(e.pointerId)) {
-            canvas.releasePointerCapture(e.pointerId);
-          }
-        } catch (err) {
-          if (__DEV__) console.warn('[PencilCanvas.web] releasePointerCapture skipped:', err);
-        }
-      }
+      releaseCaptureSafely(canvas, e.pointerId);
       activePointerIdRef.current = null;
       const pts = canvas
         ? [...activeStrokeRef.current, toCanvasPoint(e.nativeEvent, canvas)]
@@ -330,37 +415,34 @@ function PencilCanvasInner({
 
   const handlePointerCancel = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
     if (activePointerIdRef.current !== e.pointerId) return;
-    const canvas = canvasRef.current;
-    if (canvas) {
-      try {
-        if (canvas.hasPointerCapture?.(e.pointerId)) {
-          canvas.releasePointerCapture(e.pointerId);
-        }
-      } catch (err) {
-        if (__DEV__) console.warn('[PencilCanvas.web] releasePointerCapture skipped:', err);
-      }
-    }
+    releaseCaptureSafely(canvasRef.current, e.pointerId);
     activePointerIdRef.current = null;
     activeStrokeRef.current = [];
     setLivePath('');
   }, []);
+
+  const frameBorderColor = resolveCanvasBorderColor(palette, isComplete, feedback?.tone);
 
   return (
     <View style={styles.wrapper}>
       <Animated.View
         style={[
           styles.frame,
+          cardShadowStyle(palette),
           {
             width: size + 3,
             height: size + 3,
-            borderColor: feedback?.tone === 'error' ? palette.accent : palette.borderStrong,
-            backgroundColor: palette.surface,
+            borderWidth: 1.5,
+            borderColor: frameBorderColor,
+            borderTopColor: frameBorderColor,
+            backgroundColor: palette.canvasPaper,
             transform: [{ translateX: shakeAnim }],
           },
         ]}
       >
         {React.createElement('canvas', {
           ref: canvasRef,
+          'aria-label': `Writing canvas for ${char}`,
           onPointerDown: handlePointerDown,
           onPointerMove: handlePointerMove,
           onPointerUp: handlePointerUp,
@@ -376,33 +458,13 @@ function PencilCanvasInner({
         })}
       </Animated.View>
 
-      <View style={styles.footerRow}>
-        <Text style={[styles.counter, { color: palette.inkMuted }]}>
-          {totalStrokes > 0
-            ? `Stroke ${Math.min(currentStrokeIdx + (isComplete ? 0 : 1), totalStrokes)} / ${totalStrokes}`
-            : 'No stroke data'}
-        </Text>
-        {feedback ? (
-          <View
-            style={[
-              styles.pill,
-              {
-                backgroundColor:
-                  feedback.tone === 'error' ? palette.accentSoft : palette.sageSoft,
-              },
-            ]}
-          >
-            <Text
-              style={[
-                styles.pillText,
-                { color: feedback.tone === 'error' ? palette.accent : palette.sage },
-              ]}
-            >
-              {feedback.text}
-            </Text>
-          </View>
-        ) : null}
-      </View>
+      <CanvasFooter
+        currentStrokeIdx={currentStrokeIdx}
+        totalStrokes={totalStrokes}
+        isComplete={isComplete}
+        feedback={feedback}
+        palette={palette}
+      />
     </View>
   );
 }
@@ -417,8 +479,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   frame: {
-    borderRadius: 4,
-    borderWidth: 1.5,
+    borderRadius: 10,
     overflow: 'hidden',
   },
   footerRow: {
@@ -426,21 +487,29 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
     minHeight: 28,
     paddingHorizontal: 4,
   },
   counter: {
     fontFamily: FONTS.sansMedium,
     fontSize: 13,
+    lineHeight: 18,
     fontVariant: ['tabular-nums'],
   },
   pill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 4,
+    borderRadius: 999,
+    borderWidth: 1,
   },
   pillText: {
     fontFamily: FONTS.sansMedium,
     fontSize: 12,
+    lineHeight: 16,
+    fontVariant: ['tabular-nums'],
   },
 });

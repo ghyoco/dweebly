@@ -45,6 +45,7 @@ export {
   buildDailyQueue,
   buildQuizDistractors,
   computeStreak,
+  localDay,
 } from './fsrs';
 
 export { getWritingTargets } from './wordTargets';

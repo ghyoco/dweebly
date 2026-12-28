@@ -12,7 +12,7 @@ import {
   parseKanjiVgIndex,
 } from './kanjivg.ts';
 
-const DATASET_VERSION = `1.0.0-${KANJIVG_RELEASE}`;
+const DATASET_VERSION = `1.1.0-${KANJIVG_RELEASE}`;
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const BACKEND_ROOT = path.resolve(SCRIPT_DIR, '..');
 const DATA_DIR = path.join(BACKEND_ROOT, 'data');
@@ -46,6 +46,7 @@ function createDatasetSchema(db: DatabaseSync): void {
       example_jp TEXT,
       example_reading TEXT,
       example_en TEXT,
+      story TEXT,
       target_chars_json TEXT NOT NULL,
       all_chars_json TEXT NOT NULL
     );
@@ -73,14 +74,14 @@ function insertItemRows(db: DatabaseSync, items: readonly LearningItem[]): void 
   const stmt = db.prepare(`
     INSERT INTO items (
       id, script, phase, order_index, surface, reading, romaji, meaning,
-      jlpt, example_jp, example_reading, example_en, target_chars_json, all_chars_json
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      jlpt, example_jp, example_reading, example_en, story, target_chars_json, all_chars_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   for (const item of items) {
     stmt.run(
       item.id, item.script, item.phase, item.orderIndex, item.surface, item.reading,
       item.romaji, item.meaning, item.jlpt ?? null, item.exampleJp ?? null,
-      item.exampleReading ?? null, item.exampleEn ?? null,
+      item.exampleReading ?? null, item.exampleEn ?? null, item.story ?? null,
       JSON.stringify(item.targetChars), JSON.stringify(item.allChars),
     );
   }

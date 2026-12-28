@@ -1,13 +1,43 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  Image,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+  type TextProps,
+  type ViewProps,
+} from 'react-native';
 import { useRouter } from 'expo-router';
-import { CheckCircle2, Eye, HelpCircle, PenTool, Volume2 } from 'lucide-react-native';
+import { Check, Eye, HelpCircle, PenTool, Volume2, X } from 'lucide-react-native';
+import { PracticeRecap } from '../src/components/PracticeRecap';
+import { scenes, Fade } from '../src/components/Scenery';
 import { buildQuizDistractors, type LearningItem, type Rating } from '../src/engine';
 import { speakJapanese } from '../src/audio/speech';
+import { ReadingCheck } from '../src/components/ReadingCheck';
 import { RatingBar } from '../src/components/RatingBar';
-import { WaDivider } from '../src/components/WaMotifs';
+import {
+  CometDivider,
+  KumihimoCordBar,
+  ShinkaiAmbientWash,
+} from '../src/components/ShinkaiMotifs';
+import { ShinkaiPressable } from '../src/components/ShinkaiPressable';
 import { useApp } from '../src/state/AppContext';
-import { FONTS, PHASE_META } from '../src/theme/tokens';
+import { cardShadowStyle, FONTS, PHASE_META, type ThemePalette } from '../src/theme/tokens';
+
+const WEB_MAIN_PROPS: Partial<ViewProps> =
+  Platform.OS === 'web' ? ({ role: 'main' } as Partial<ViewProps>) : {};
+
+const JA_TEXT_PROPS: Partial<TextProps> =
+  Platform.OS === 'web' ? ({ lang: 'ja' } as Partial<TextProps>) : {};
+
+function webHeadingProps(level: 1 | 2): Partial<TextProps> {
+  return Platform.OS === 'web'
+    ? ({ accessibilityRole: 'header', 'aria-level': level } as Partial<TextProps>)
+    : { accessibilityRole: 'header' };
+}
 
 function deterministicShuffle(items: LearningItem[], seed: string): LearningItem[] {
   const score = (id: string) => {
@@ -22,30 +52,343 @@ function deterministicShuffle(items: LearningItem[], seed: string): LearningItem
   return [...items].sort((a, b) => score(a.id) - score(b.id));
 }
 
+function speakSafe(text: string): void {
+  speakJapanese(text).catch((err) => {
+    console.warn('[Words] Speech playback failed:', err);
+  });
+}
+
+function WordsUtilityBar({
+  phaseLabel,
+  remaining,
+  progress,
+  wordsDone,
+  wordsTarget,
+  showRomaji,
+  quizMode,
+  palette,
+  onToggleRomaji,
+  onToggleQuiz,
+}: {
+  phaseLabel: string;
+  remaining: number;
+  progress: number;
+  wordsDone: number;
+  wordsTarget: number;
+  showRomaji: boolean;
+  quizMode: boolean;
+  palette: ThemePalette;
+  onToggleRomaji: () => void;
+  onToggleQuiz: () => void;
+}): React.JSX.Element {
+  return (
+    <View style={styles.topStack}>
+      <View style={styles.topBar}>
+        <View style={styles.topLeft}>
+          <View
+            style={[
+              styles.phaseTag,
+              { backgroundColor: palette.primarySoft, borderColor: palette.border },
+            ]}
+          >
+            <Text style={[styles.phaseTagText, { color: palette.primary }]}>{phaseLabel}</Text>
+          </View>
+          <Text style={[styles.remaining, { color: palette.inkMuted }]}>{remaining} left</Text>
+        </View>
+        <View style={styles.toggles}>
+          <ShinkaiPressable
+            onPress={onToggleRomaji}
+            accessibilityState={{ selected: showRomaji }}
+            style={[
+              styles.chip,
+              {
+                backgroundColor: showRomaji ? palette.primarySoft : palette.surface,
+                borderColor: showRomaji ? palette.primary : palette.borderStrong,
+              },
+            ]}
+          >
+            <Eye size={14} color={showRomaji ? palette.primary : palette.ink} strokeWidth={1.75} />
+            <Text style={[styles.chipText, { color: showRomaji ? palette.primary : palette.ink }]}>
+              Romaji
+            </Text>
+          </ShinkaiPressable>
+          <ShinkaiPressable
+            onPress={onToggleQuiz}
+            accessibilityState={{ selected: quizMode }}
+            style={[
+              styles.chip,
+              {
+                backgroundColor: quizMode ? palette.primarySoft : palette.surface,
+                borderColor: quizMode ? palette.primary : palette.borderStrong,
+              },
+            ]}
+          >
+            <HelpCircle
+              size={14}
+              color={quizMode ? palette.primary : palette.ink}
+              strokeWidth={1.75}
+            />
+            <Text style={[styles.chipText, { color: quizMode ? palette.primary : palette.ink }]}>
+              Quiz
+            </Text>
+          </ShinkaiPressable>
+        </View>
+      </View>
+      <KumihimoCordBar
+        progress={progress}
+        palette={palette}
+        height={4}
+        accessibilityLabel={`Words session progress: ${wordsDone} of ${wordsTarget}`}
+      />
+    </View>
+  );
+}
+
+function QuizChoiceRow({
+  choice,
+  currentItemId,
+  selectedChoiceId,
+  palette,
+  onSelect,
+}: {
+  choice: LearningItem;
+  currentItemId: string;
+  selectedChoiceId: string | null;
+  palette: ThemePalette;
+  onSelect: (choiceId: string) => void;
+}): React.JSX.Element {
+  const answered = selectedChoiceId !== null;
+  const isSelected = selectedChoiceId === choice.id;
+  const isCorrect = choice.id === currentItemId;
+  const showCorrect = answered && isCorrect;
+  const showWrong = answered && isSelected && !isCorrect;
+
+  const borderColor = showCorrect
+    ? palette.success
+    : showWrong
+      ? palette.danger
+      : answered
+        ? palette.border
+        : palette.borderStrong;
+  const backgroundColor = showCorrect
+    ? palette.successSoft
+    : showWrong
+      ? palette.dangerSoft
+      : palette.bg;
+
+  return (
+    <ShinkaiPressable
+      disabled={answered}
+      onPress={() => onSelect(choice.id)}
+      accessibilityState={{ selected: isSelected, disabled: answered }}
+      style={[
+        styles.choiceBtn,
+        { borderColor, backgroundColor, opacity: answered && !isCorrect && !isSelected ? 0.72 : 1 },
+      ]}
+    >
+      <View style={styles.choiceTopRow}>
+        <Text style={[styles.choiceMeaning, { color: palette.ink }]}>{choice.meaning}</Text>
+        {showCorrect ? <Check size={16} color={palette.success} strokeWidth={2.25} /> : null}
+        {showWrong ? <X size={16} color={palette.danger} strokeWidth={2.25} /> : null}
+      </View>
+      {answered ? (
+        <Text style={[styles.choiceReading, { color: palette.inkMuted }]} selectable>
+          <Text {...JA_TEXT_PROPS}>{choice.reading}</Text> · {choice.romaji}
+        </Text>
+      ) : null}
+    </ShinkaiPressable>
+  );
+}
+
+function ExampleSentenceBox({
+  item,
+  palette,
+}: {
+  item: LearningItem;
+  palette: ThemePalette;
+}): React.JSX.Element | null {
+  if (!item.exampleJp) return null;
+  return (
+    <View style={[styles.exampleBox, { backgroundColor: palette.bg, borderColor: palette.border }]}>
+      <View style={styles.exampleHeader}>
+        <Text style={[styles.exampleLabel, { color: palette.inkSubtle }]}>Example</Text>
+        <ShinkaiPressable
+          onPress={() => speakSafe(item.exampleJp ?? '')}
+          accessibilityLabel="Play example audio"
+          style={[
+            styles.exampleAudioBtn,
+            { backgroundColor: palette.surface, borderColor: palette.borderStrong },
+          ]}
+        >
+          <Volume2 size={16} color={palette.ink} strokeWidth={1.75} />
+        </ShinkaiPressable>
+      </View>
+      <Text style={[styles.exampleJp, { color: palette.ink }]} selectable {...JA_TEXT_PROPS}>
+        {item.exampleJp}
+      </Text>
+      {item.exampleReading && item.exampleReading !== item.exampleJp ? (
+        <Text style={[styles.exampleReading, { color: palette.inkMuted }]} selectable {...JA_TEXT_PROPS}>
+          {item.exampleReading}
+        </Text>
+      ) : null}
+      {item.exampleEn ? (
+        <Text style={[styles.exampleEn, { color: palette.inkMuted }]} selectable>
+          {item.exampleEn}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+function CharacterBreakdownRow({
+  item,
+  strokesByChar,
+  palette,
+  onPracticeWrite,
+}: {
+  item: LearningItem;
+  strokesByChar: Record<string, { strokeCount: number } | undefined>;
+  palette: ThemePalette;
+  onPracticeWrite: () => void;
+}): React.JSX.Element | null {
+  if (item.allChars.length === 0) return null;
+  return (
+    <View style={styles.charsRow}>
+      <Text style={[styles.charsLabel, { color: palette.inkSubtle }]}>Characters</Text>
+      {item.allChars.map((ch, idx) => {
+        const strokeCount = strokesByChar[ch]?.strokeCount;
+        return (
+          <View
+            key={`${ch}-${idx}`}
+            style={[styles.charChip, { backgroundColor: palette.bg, borderColor: palette.border }]}
+          >
+            <Text style={[styles.charGlyph, { color: palette.ink }]} selectable {...JA_TEXT_PROPS}>
+              {ch}
+            </Text>
+            {strokeCount ? (
+              <Text style={[styles.charCount, { color: palette.inkMuted }]}>
+                {strokeCount}
+                <Text style={styles.charCountSuffix} {...JA_TEXT_PROPS}>
+                  画
+                </Text>
+              </Text>
+            ) : null}
+          </View>
+        );
+      })}
+      <ShinkaiPressable
+        onPress={onPracticeWrite}
+        accessibilityLabel={`Write ${item.surface}`}
+        style={[
+          styles.practiceLink,
+          { backgroundColor: palette.surfaceAlt, borderColor: palette.borderStrong },
+        ]}
+      >
+        <PenTool size={14} color={palette.ink} strokeWidth={1.75} />
+        <Text style={[styles.practiceLinkText, { color: palette.ink }]}>Write</Text>
+      </ShinkaiPressable>
+    </View>
+  );
+}
+
+function AnswerRevealSection({
+  item,
+  feedback,
+  correct,
+  showRomaji,
+  strokesByChar,
+  palette,
+  submitting,
+  onRate,
+  onPracticeWrite,
+}: {
+  item: LearningItem;
+  feedback: string | null;
+  correct: boolean;
+  showRomaji: boolean;
+  strokesByChar: Record<string, { strokeCount: number } | undefined>;
+  palette: ThemePalette;
+  submitting: boolean;
+  onRate: (rating: Rating) => void;
+  onPracticeWrite: () => void;
+}): React.JSX.Element {
+  const verdictColor = correct ? palette.success : palette.danger;
+  const verdictBg = correct ? palette.successSoft : palette.dangerSoft;
+
+  return (
+    <View style={styles.answerSection}>
+      <CometDivider palette={palette} />
+      {feedback ? (
+        <View
+          accessibilityLiveRegion="polite"
+          style={[styles.verdictBanner, { backgroundColor: verdictBg, borderColor: verdictColor }]}
+        >
+          {correct ? (
+            <Check size={15} color={verdictColor} strokeWidth={2.25} />
+          ) : (
+            <X size={15} color={verdictColor} strokeWidth={2.25} />
+          )}
+          <Text style={[styles.quizVerdict, { color: verdictColor }]}>
+            {feedback}
+          </Text>
+        </View>
+      ) : null}
+      <View style={styles.readingRow}>
+        <Text style={[styles.reading, { color: palette.ink }]} selectable {...JA_TEXT_PROPS}>
+          {item.reading}
+        </Text>
+        {showRomaji ? (
+          <Text style={[styles.romaji, { color: palette.inkMuted }]} selectable>
+            {item.romaji}
+          </Text>
+        ) : null}
+      </View>
+      <Text style={[styles.meaning, { color: palette.ink }]} selectable {...webHeadingProps(2)}>
+        {item.meaning}
+      </Text>
+      <ExampleSentenceBox item={item} palette={palette} />
+      <CharacterBreakdownRow
+        item={item}
+        strokesByChar={strokesByChar}
+        palette={palette}
+        onPracticeWrite={onPracticeWrite}
+      />
+      <RatingBar palette={palette} onRate={onRate} disabled={submitting} />
+    </View>
+  );
+}
+
 export default function WordsScreen(): React.JSX.Element {
   const router = useRouter();
-  const { palette, dataset, settings, wordsQueue, recordReview } = useApp();
+  const { width } = useWindowDimensions();
+  const { palette, dataset, settings, wordsQueue, todayStats, recordReview } = useApp();
 
   const [quizMode, setQuizMode] = useState(settings.quizModeDefault);
   const [showRomaji, setShowRomaji] = useState(true);
-  const [revealedItemId, setRevealedItemId] = useState<string | null>(null);
-  const [choiceState, setChoiceState] = useState<{ itemId: string; choiceId: string } | null>(
-    null,
-  );
+  const [reading, setReading] = useState<{ itemId: string; feedback: string | null } | null>(null);
+  const [choiceState, setChoiceState] = useState<{ itemId: string; choiceId: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [reviewErrorState, setReviewErrorState] = useState<{
+    itemId: string;
+    message: string;
+  } | null>(null);
   const cardStartedAt = useRef<number>(0);
 
   const currentItem = wordsQueue.queue[0];
+  const isNarrow = width < 380;
 
   useEffect(() => {
     cardStartedAt.current = Date.now();
   }, [currentItem?.id]);
 
-  const revealed = currentItem !== undefined && revealedItemId === currentItem.id;
-  const selectedChoiceId =
-    currentItem !== undefined && choiceState?.itemId === currentItem.id
-      ? choiceState.choiceId
+  const reviewError =
+    currentItem !== undefined && reviewErrorState?.itemId === currentItem.id
+      ? reviewErrorState.message
       : null;
+
+  const revealed = currentItem !== undefined && reading?.itemId === currentItem.id;
+  const selectedChoiceId =
+    currentItem !== undefined && choiceState?.itemId === currentItem.id ? choiceState.choiceId : null;
 
   const quizChoices = useMemo(() => {
     if (!currentItem || !quizMode) return [];
@@ -56,316 +399,163 @@ export default function WordsScreen(): React.JSX.Element {
   const handleRate = async (rating: Rating) => {
     if (!currentItem || submitting) return;
     setSubmitting(true);
+    setReviewErrorState(null);
     try {
-      await recordReview(
-        currentItem.id,
-        'recognition',
-        rating,
-        Date.now() - cardStartedAt.current,
-      );
+      await recordReview(currentItem.id, 'recognition', rating, Date.now() - cardStartedAt.current);
+      setReading(null);
+      setChoiceState(null);
+    } catch (err) {
+      console.error('[Words] Failed to save review:', err);
+      setReviewErrorState({
+        itemId: currentItem.id,
+        message: 'Could not save your rating. Try again.',
+      });
     } finally {
       setSubmitting(false);
     }
   };
 
-  if (!currentItem) {
-    return (
-      <View style={[styles.emptyWrap, { backgroundColor: palette.bg }]}>
-        <View
-          style={[
-            styles.emptyCard,
-            { backgroundColor: palette.surface, borderColor: palette.border },
-          ]}
-        >
-          <CheckCircle2 size={36} color={palette.sage} />
-          <Text style={[styles.emptyTitle, { color: palette.ink }]}>
-            Daily words complete
-          </Text>
-          <Text style={[styles.emptyBody, { color: palette.inkMuted }]}>
-            You finished today&apos;s recognition queue. Practice writing strokes or browse
-            the curriculum library.
-          </Text>
-          <View style={styles.emptyActions}>
-            <Pressable
-              onPress={() => router.push('/write')}
-              style={[styles.primaryBtn, { backgroundColor: palette.sage }]}
-            >
-              <Text style={[styles.primaryBtnText, { color: palette.sageInk }]}>
-                Go to Writing
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => router.push('/library')}
-              style={[styles.outlineBtn, { borderColor: palette.borderStrong }]}
-            >
-              <Text style={[styles.outlineBtnText, { color: palette.ink }]}>
-                Open Library
-              </Text>
-            </Pressable>
-          </View>
-        </View>
-      </View>
-    );
-  }
+  if (!currentItem) return <PracticeRecap activity="words" />;
 
   const isAnswerShown = quizMode ? selectedChoiceId !== null : revealed;
   const quizCorrect = selectedChoiceId === currentItem.id;
+  const quizFeedback = quizCorrect ? 'Correct. Rate your recall.' : 'Not quite. Rate Again to review sooner.';
+  const compact = isAnswerShown || quizMode;
+  const available = Math.min(width, 700) - (compact ? 150 : 98);
+  const fontSize = Math.min(compact ? 58 : isNarrow ? 74 : 96,
+    Math.max(20, available / (currentItem.surface.length * 1.5)));
+  const sessionProgress = todayStats.wordsDone / Math.max(1, todayStats.wordsTarget);
 
   return (
-    <ScrollView
-      style={[styles.scroll, { backgroundColor: palette.bg }]}
-      contentContainerStyle={styles.container}
-    >
-      <View style={styles.topBar}>
-        <View style={styles.topLeft}>
-          <View style={[styles.phaseTag, { backgroundColor: palette.accentSoft }]}>
-            <Text style={[styles.phaseTagText, { color: palette.accent }]}>
-              {PHASE_META[currentItem.phase].label}
-            </Text>
-          </View>
-          <Text style={[styles.remaining, { color: palette.inkMuted }]}>
-            {wordsQueue.queue.length} left
-          </Text>
-        </View>
-
-        <View style={styles.toggles}>
-          <Pressable
-            onPress={() => setShowRomaji((v) => !v)}
+    <View style={[styles.screen, { backgroundColor: palette.bg }]}>
+      <ShinkaiAmbientWash palette={palette} />
+      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
+        style={styles.scroll} contentContainerStyle={styles.container} {...WEB_MAIN_PROPS}>
+        <WordsUtilityBar
+          phaseLabel={PHASE_META[currentItem.phase].label}
+          remaining={wordsQueue.queue.length}
+          progress={sessionProgress}
+          wordsDone={todayStats.wordsDone}
+          wordsTarget={todayStats.wordsTarget}
+          showRomaji={showRomaji}
+          quizMode={quizMode}
+          palette={palette}
+          onToggleRomaji={() => setShowRomaji((v) => !v)}
+          onToggleQuiz={() => {
+            setQuizMode((v) => !v);
+            setReading(null);
+            setChoiceState(null);
+          }}
+        />
+        <View
+          style={[
+            styles.bookplateOuter,
+            { backgroundColor: palette.surface },
+            cardShadowStyle(palette),
+          ]}
+        >
+          <View
             style={[
-              styles.chip,
-              {
-                backgroundColor: showRomaji ? palette.surfaceAlt : 'transparent',
-                borderColor: palette.borderStrong,
-              },
+              styles.bookplateInner,
+              { padding: isNarrow ? 16 : 22 },
             ]}
           >
-            <Eye size={13} color={palette.ink} />
-            <Text style={[styles.chipText, { color: palette.ink }]}>Romaji</Text>
-          </Pressable>
-
-          <Pressable
-            onPress={() => {
-              setQuizMode((v) => !v);
-              setRevealedItemId(null);
-              setChoiceState(null);
-            }}
-            style={[
-              styles.chip,
-              {
-                backgroundColor: quizMode ? palette.accentSoft : 'transparent',
-                borderColor: quizMode ? palette.accent : palette.borderStrong,
-              },
-            ]}
-          >
-            <HelpCircle size={13} color={quizMode ? palette.accent : palette.ink} />
-            <Text style={[styles.chipText, { color: quizMode ? palette.accent : palette.ink }]}>
-              Quiz
-            </Text>
-          </Pressable>
-        </View>
-      </View>
-
-      <View
-        style={[
-          styles.bookplateOuter,
-          { backgroundColor: palette.surface, borderColor: palette.borderStrong },
-        ]}
-      >
-        <View style={[styles.bookplateInner, { borderColor: palette.border }]}>
-          <View style={styles.promptArea}>
-            <Text style={[styles.surface, { color: palette.ink }]}>
-              {currentItem.surface}
-            </Text>
-
-            <Pressable
-              onPress={() => void speakJapanese(currentItem.reading || currentItem.surface)}
-              style={({ pressed }) => [
-                styles.audioBtn,
-                {
-                  backgroundColor: palette.surfaceAlt,
-                  borderColor: palette.borderStrong,
-                  opacity: pressed ? 0.72 : 1,
-                },
-              ]}
-            >
-              <Volume2 size={16} color={palette.ink} />
-              <Text style={[styles.audioText, { color: palette.ink }]}>Listen</Text>
-            </Pressable>
-          </View>
-
-          {quizMode ? (
-            <View style={styles.quizGrid}>
-              {quizChoices.map((choice) => {
-                const isSelected = selectedChoiceId === choice.id;
-                const isCorrectChoice = choice.id === currentItem.id;
-                let borderColor = palette.borderStrong;
-                let backgroundColor = palette.bg;
-                if (selectedChoiceId !== null) {
-                  if (isCorrectChoice) {
-                    borderColor = palette.sage;
-                    backgroundColor = palette.sageSoft;
-                  } else if (isSelected) {
-                    borderColor = palette.accent;
-                    backgroundColor = palette.accentSoft;
-                  }
-                }
-                return (
-                  <Pressable
+            <View style={[styles.promptArea, compact && styles.compactPrompt, { margin: isNarrow ? -16 : -22, marginBottom: 0 }]}>
+              <Image source={scenes.words} resizeMode="cover" style={styles.promptArt} />
+              <Fade color={palette.surface} vertical stops={[[0, 0.12], [48, 0.25], [98, 1], [100, 1]]} />
+              <Fade color={palette.surface} stops={[[0, 1], [30, 0.96], [65, 0]]} />
+              <Text
+                style={[
+                  styles.surface,
+                  { color: palette.ink, fontSize, lineHeight: fontSize * 1.4 },
+                ]}
+                selectable
+                {...JA_TEXT_PROPS}
+                {...webHeadingProps(1)}
+              >
+                {currentItem.surface}
+              </Text>
+              {compact && (
+                <ShinkaiPressable
+                  onPress={() => speakSafe(currentItem.reading)}
+                  accessibilityLabel="Listen to the reading"
+                  style={[styles.audioBtn, { backgroundColor: palette.surfaceAlt, borderColor: palette.borderStrong }]}
+                >
+                  <Volume2 size={16} color={palette.ink} strokeWidth={1.75} />
+                  <Text style={[styles.audioText, { color: palette.ink }]}>Listen</Text>
+                </ShinkaiPressable>
+              )}
+            </View>
+            {quizMode ? (
+              <View style={styles.quizGrid}>
+                {quizChoices.map((choice) => (
+                  <QuizChoiceRow
                     key={choice.id}
-                    disabled={selectedChoiceId !== null}
-                    onPress={() => setChoiceState({ itemId: currentItem.id, choiceId: choice.id })}
-                    style={[styles.choiceBtn, { borderColor, backgroundColor }]}
-                  >
-                    <Text style={[styles.choiceMeaning, { color: palette.ink }]}>
-                      {choice.meaning}
-                    </Text>
-                    {selectedChoiceId !== null ? (
-                      <Text style={[styles.choiceReading, { color: palette.inkMuted }]}>
-                        {choice.reading} · {choice.romaji}
-                      </Text>
-                    ) : null}
-                  </Pressable>
-                );
-              })}
-            </View>
-          ) : !revealed ? (
-            <Pressable
-              onPress={() => setRevealedItemId(currentItem.id)}
-              style={({ pressed }) => [
-                styles.revealBtn,
-                {
-                  backgroundColor: palette.indigo,
-                  opacity: pressed ? 0.85 : 1,
-                },
-              ]}
-            >
-              <Text style={[styles.revealText, { color: palette.indigoInk }]}>
-                Reveal Answer
-              </Text>
-            </Pressable>
-          ) : null}
-
-          {isAnswerShown ? (
-            <View style={styles.answerSection}>
-              <WaDivider palette={palette} />
-              {quizMode ? (
-                <Text
-                  style={[
-                    styles.quizVerdict,
-                    { color: quizCorrect ? palette.sage : palette.accent },
-                  ]}
-                >
-                  {quizCorrect ? 'Correct — rate your recall' : 'Missed — rate Again to review soon'}
-                </Text>
-              ) : null}
-
-              <View style={styles.readingRow}>
-                <Text style={[styles.reading, { color: palette.ink }]}>
-                  {currentItem.reading}
-                </Text>
-                {showRomaji ? (
-                  <Text style={[styles.romaji, { color: palette.inkMuted }]}>
-                    {currentItem.romaji}
-                  </Text>
-                ) : null}
+                    choice={choice}
+                    currentItemId={currentItem.id}
+                    selectedChoiceId={selectedChoiceId}
+                    palette={palette}
+                    onSelect={(choiceId) => setChoiceState({ itemId: currentItem.id, choiceId })}
+                  />
+                ))}
               </View>
-
-              <Text style={[styles.meaning, { color: palette.ink }]}>
-                {currentItem.meaning}
+            ) : !revealed ? (
+              <ReadingCheck
+                key={currentItem.id}
+                item={currentItem}
+                listen={() => speakSafe(currentItem.reading)}
+                finish={feedback => setReading({ itemId: currentItem.id, feedback })}
+              />
+            ) : null}
+            {isAnswerShown ? (
+              <AnswerRevealSection
+                item={currentItem}
+                correct={!quizMode || quizCorrect}
+                feedback={quizMode ? quizFeedback : reading?.feedback ?? null}
+                showRomaji={showRomaji}
+                strokesByChar={dataset.strokes}
+                palette={palette}
+                submitting={submitting}
+                onRate={(rating) => void handleRate(rating)}
+                onPracticeWrite={() =>
+                  router.push({ pathname: '/write', params: { itemId: currentItem.id } })
+                }
+              />
+            ) : null}
+            {reviewError ? (
+              <Text
+                accessibilityLiveRegion="polite"
+                style={[styles.errorText, { color: palette.danger }]}
+              >
+                {reviewError}
               </Text>
-
-              {currentItem.exampleJp ? (
-                <View
-                  style={[
-                    styles.exampleBox,
-                    { backgroundColor: palette.bg, borderColor: palette.border },
-                  ]}
-                >
-                  <View style={styles.exampleHeader}>
-                    <Text style={[styles.exampleLabel, { color: palette.inkMuted }]}>
-                      例文 · Example
-                    </Text>
-                    <Pressable
-                      onPress={() => void speakJapanese(currentItem.exampleJp ?? '')}
-                      hitSlop={8}
-                    >
-                      <Volume2 size={15} color={palette.inkMuted} />
-                    </Pressable>
-                  </View>
-                  <Text style={[styles.exampleJp, { color: palette.ink }]}>
-                    {currentItem.exampleJp}
-                  </Text>
-                  {currentItem.exampleReading ? (
-                    <Text style={[styles.exampleReading, { color: palette.inkMuted }]}>
-                      {currentItem.exampleReading}
-                    </Text>
-                  ) : null}
-                  {currentItem.exampleEn ? (
-                    <Text style={[styles.exampleEn, { color: palette.inkMuted }]}>
-                      {currentItem.exampleEn}
-                    </Text>
-                  ) : null}
-                </View>
-              ) : null}
-
-              {currentItem.allChars.length > 0 ? (
-                <View style={styles.charsRow}>
-                  <Text style={[styles.charsLabel, { color: palette.inkMuted }]}>
-                    Characters:
-                  </Text>
-                  {currentItem.allChars.map((ch, idx) => {
-                    const strokeCount = dataset.strokes[ch]?.strokeCount;
-                    return (
-                      <View
-                        key={`${ch}-${idx}`}
-                        style={[
-                          styles.charChip,
-                          { backgroundColor: palette.bg, borderColor: palette.border },
-                        ]}
-                      >
-                        <Text style={[styles.charGlyph, { color: palette.ink }]}>{ch}</Text>
-                        {strokeCount ? (
-                          <Text style={[styles.charCount, { color: palette.inkMuted }]}>
-                            {strokeCount}
-                            <Text style={{ fontFamily: FONTS.jpRegular }}>画</Text>
-                          </Text>
-                        ) : null}
-                      </View>
-                    );
-                  })}
-                  <Pressable
-                    onPress={() =>
-                      router.push({ pathname: '/write', params: { itemId: currentItem.id } })
-                    }
-                    style={[styles.practiceLink, { borderColor: palette.borderStrong }]}
-                  >
-                    <PenTool size={12} color={palette.ink} />
-                    <Text style={[styles.practiceLinkText, { color: palette.ink }]}>Write</Text>
-                  </Pressable>
-                </View>
-              ) : null}
-
-              <RatingBar palette={palette} onRate={handleRate} disabled={submitting} />
-            </View>
-          ) : null}
+            ) : null}
+          </View>
         </View>
-      </View>
-    </ScrollView>
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    position: 'relative',
+  },
   scroll: {
     flex: 1,
   },
   container: {
     paddingHorizontal: 20,
-    paddingTop: 20,
+    paddingTop: 18,
     paddingBottom: 36,
     gap: 16,
-    maxWidth: 740,
+    maxWidth: 700,
     width: '100%',
     alignSelf: 'center',
+  },
+  topStack: {
+    gap: 10,
   },
   topBar: {
     flexDirection: 'row',
@@ -380,17 +570,20 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   phaseTag: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 4,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
   },
   phaseTagText: {
     fontFamily: FONTS.sansMedium,
     fontSize: 12,
+    lineHeight: 16,
   },
   remaining: {
     fontFamily: FONTS.sansMedium,
-    fontSize: 13,
+    fontSize: 14,
+    lineHeight: 18,
     fontVariant: ['tabular-nums'],
   },
   toggles: {
@@ -400,85 +593,97 @@ const styles = StyleSheet.create({
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 4,
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 43,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 14,
     borderWidth: 1,
   },
   chipText: {
     fontFamily: FONTS.sansMedium,
-    fontSize: 12,
+    fontSize: 14,
+    lineHeight: 18,
   },
   bookplateOuter: {
-    borderRadius: 5,
-    borderWidth: 1,
-    padding: 5,
+    borderRadius: 22,
+    overflow: 'hidden',
   },
-  bookplateInner: {
-    borderRadius: 3,
-    borderWidth: StyleSheet.hairlineWidth,
-    padding: 22,
-    gap: 18,
-  },
+  bookplateInner: { gap: 17 },
   promptArea: {
-    alignItems: 'center',
-    gap: 16,
-    paddingVertical: 16,
+    alignItems: 'flex-start', justifyContent: 'center',
+    paddingVertical: 28, paddingHorizontal: '9%', gap: 18,
   },
-  surface: {
-    fontFamily: FONTS.serifRegular,
-    fontSize: 60,
-    lineHeight: 78,
-    textAlign: 'center',
+  promptArt: { position: 'absolute', top: 0, right: 0, width: '80%', height: '100%' },
+  compactPrompt: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    paddingVertical: 20,
   },
+  surface: { fontFamily: FONTS.jpSemiBold, flexShrink: 1 },
   audioBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 14,
+    justifyContent: 'center',
+    gap: 7,
+    minHeight: 43,
+    paddingHorizontal: 16,
     paddingVertical: 8,
-    borderRadius: 4,
+    borderRadius: 14,
     borderWidth: 1,
   },
   audioText: {
     fontFamily: FONTS.sansMedium,
-    fontSize: 13,
-  },
-  revealBtn: {
-    paddingVertical: 14,
-    borderRadius: 4,
-    alignItems: 'center',
-  },
-  revealText: {
-    fontFamily: FONTS.sansMedium,
-    fontSize: 15,
+    fontSize: 14,
+    lineHeight: 20,
   },
   quizGrid: {
     gap: 10,
   },
   choiceBtn: {
+    minHeight: 48,
     paddingHorizontal: 14,
-    paddingVertical: 13,
-    borderRadius: 4,
-    borderWidth: 1,
-    gap: 3,
+    paddingVertical: 12,
+    borderRadius: 14,
+    borderWidth: 1.25,
+    justifyContent: 'center',
+    gap: 4,
+  },
+  choiceTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
   },
   choiceMeaning: {
     fontFamily: FONTS.sansMedium,
     fontSize: 15,
+    lineHeight: 21,
+    flex: 1,
   },
   choiceReading: {
     fontFamily: FONTS.serifRegular,
-    fontSize: 13,
+    fontSize: 14,
+    lineHeight: 19,
   },
   answerSection: {
     gap: 14,
   },
+  verdictBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
   quizVerdict: {
+    flexShrink: 1,
     fontFamily: FONTS.sansMedium,
-    fontSize: 13,
-    textAlign: 'center',
+    fontSize: 14,
+    lineHeight: 18,
   },
   readingRow: {
     flexDirection: 'row',
@@ -490,21 +695,24 @@ const styles = StyleSheet.create({
   reading: {
     fontFamily: FONTS.serifSemiBold,
     fontSize: 25,
+    lineHeight: 33,
   },
   romaji: {
     fontFamily: FONTS.sansRegular,
     fontSize: 15,
+    lineHeight: 21,
   },
   meaning: {
     fontFamily: FONTS.serifSemiBold,
     fontSize: 20,
+    lineHeight: 28,
     textAlign: 'center',
   },
   exampleBox: {
-    borderRadius: 4,
+    borderRadius: 10,
     borderWidth: 1,
-    padding: 13,
-    gap: 4,
+    padding: 14,
+    gap: 6,
   },
   exampleHeader: {
     flexDirection: 'row',
@@ -513,20 +721,31 @@ const styles = StyleSheet.create({
   },
   exampleLabel: {
     fontFamily: FONTS.sansMedium,
-    fontSize: 11,
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  exampleAudioBtn: {
+    minWidth: 40,
+    minHeight: 43,
+    borderRadius: 14,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   exampleJp: {
     fontFamily: FONTS.serifRegular,
-    fontSize: 16,
-    lineHeight: 25,
+    fontSize: 17,
+    lineHeight: 27,
   },
   exampleReading: {
     fontFamily: FONTS.serifRegular,
-    fontSize: 13,
+    fontSize: 14,
+    lineHeight: 20,
   },
   exampleEn: {
     fontFamily: FONTS.sansRegular,
-    fontSize: 13,
+    fontSize: 14,
+    lineHeight: 20,
   },
   charsRow: {
     flexDirection: 'row',
@@ -537,86 +756,52 @@ const styles = StyleSheet.create({
   charsLabel: {
     fontFamily: FONTS.sansMedium,
     fontSize: 12,
+    lineHeight: 16,
   },
   charChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 14,
     borderWidth: 1,
   },
   charGlyph: {
     fontFamily: FONTS.jpRegular,
-    fontSize: 16,
+    fontSize: 17,
+    lineHeight: 22,
   },
   charCount: {
     fontFamily: FONTS.sansRegular,
-    fontSize: 11,
+    fontSize: 12,
+    lineHeight: 16,
     fontVariant: ['tabular-nums'],
+  },
+  charCountSuffix: {
+    fontFamily: FONTS.jpRegular,
   },
   practiceLink: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: 4,
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 43,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 14,
     borderWidth: 1,
     marginLeft: 'auto',
   },
   practiceLinkText: {
     fontFamily: FONTS.sansMedium,
-    fontSize: 12,
-  },
-  emptyWrap: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 24,
-  },
-  emptyCard: {
-    maxWidth: 420,
-    width: '100%',
-    borderRadius: 5,
-    borderWidth: 1,
-    padding: 28,
-    alignItems: 'center',
-    gap: 12,
-  },
-  emptyTitle: {
-    fontFamily: FONTS.serifBold,
-    fontSize: 21,
-  },
-  emptyBody: {
-    fontFamily: FONTS.sansRegular,
     fontSize: 14,
+    lineHeight: 18,
+  },
+  errorText: {
+    fontFamily: FONTS.sansMedium,
+    fontSize: 14,
+    lineHeight: 18,
     textAlign: 'center',
-    lineHeight: 20,
-  },
-  emptyActions: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 8,
-  },
-  primaryBtn: {
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 4,
-  },
-  primaryBtnText: {
-    fontFamily: FONTS.sansMedium,
-    fontSize: 14,
-  },
-  outlineBtn: {
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 4,
-    borderWidth: 1,
-  },
-  outlineBtnText: {
-    fontFamily: FONTS.sansMedium,
-    fontSize: 14,
   },
 });

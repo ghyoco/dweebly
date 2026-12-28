@@ -1,10 +1,10 @@
 {
-  "name": "Japun — 日本語",
+  "name": "Japun — Japanese Reading & Writing",
   "short_name": "Japun",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#F3EDE0",
-  "theme_color": "#F3EDE0",
+  "background_color": "#ECF3FA",
+  "theme_color": "#ECF3FA",
   "icons": [
     {
       "src": "/icon-192.png",

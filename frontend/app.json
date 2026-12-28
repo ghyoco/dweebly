@@ -8,11 +8,11 @@
     "splash": {
       "image": "./assets/icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#F3EDE0"
+      "backgroundColor": "#ECF3FA"
     },
     "orientation": "default",
     "userInterfaceStyle": "automatic",
-    "backgroundColor": "#F3EDE0",
+    "backgroundColor": "#ECF3FA",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "dev.gyo.japun",
@@ -24,13 +24,13 @@
       "package": "dev.gyo.japun",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#F3EDE0"
+        "backgroundColor": "#ECF3FA"
       }
     },
     "web": {
       "bundler": "metro",
       "output": "single",
-      "name": "Japun — Japanese Writing & Reading",
+      "name": "Japun — Japanese Reading & Writing",
       "favicon": "./assets/favicon.png"
     },
     "plugins": [

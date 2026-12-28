@@ -1,16 +1,22 @@
 import type { CharacterStrokes, LearningItem, ReviewEvent } from '../engine';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
+export type LightSceneId = 'tenki' | 'kotonoha';
+export type DarkSceneId = 'kataware' | 'tokoyo';
+export type ShinkaiSceneId = LightSceneId | DarkSceneId;
 
 export interface UserSettings {
   dailyNewLimit: number;
   dailyReviewLimit: number;
   theme: ThemePreference;
+  lightScene: LightSceneId;
+  darkScene: DarkSceneId;
   leftHanded: boolean;
   pencilOnly: boolean;
   writeFullWord: boolean;
   writingRepsPerItem: number;
   quizModeDefault: boolean;
+  storyScores?: Record<string, number>;
   syncUrl: string;
   syncToken: string;
   deviceId: string;
@@ -55,11 +61,25 @@ export function createEventId(deviceId: string): string {
   return `${deviceId}-${Date.now()}-${rand}`;
 }
 
+function isThemePreference(value: unknown): value is ThemePreference {
+  return value === 'system' || value === 'light' || value === 'dark';
+}
+
+function isLightScene(value: unknown): value is LightSceneId {
+  return value === 'tenki' || value === 'kotonoha';
+}
+
+function isDarkScene(value: unknown): value is DarkSceneId {
+  return value === 'kataware' || value === 'tokoyo';
+}
+
 export function buildDefaultSettings(): UserSettings {
   return {
     dailyNewLimit: 8,
     dailyReviewLimit: 25,
     theme: 'system',
+    lightScene: 'tenki',
+    darkScene: 'kataware',
     leftHanded: false,
     pencilOnly: false,
     writeFullWord: false,
@@ -84,6 +104,9 @@ export function mergeWithDefaults(partial: Partial<UserSettings> | null): UserSe
   return {
     ...defaults,
     ...partial,
+    theme: isThemePreference(partial.theme) ? partial.theme : defaults.theme,
+    lightScene: isLightScene(partial.lightScene) ? partial.lightScene : defaults.lightScene,
+    darkScene: isDarkScene(partial.darkScene) ? partial.darkScene : defaults.darkScene,
     writingRepsPerItem,
     deviceId: partial.deviceId || defaults.deviceId,
   };
