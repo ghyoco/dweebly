@@ -13,15 +13,15 @@ import {
   type ReviewMode,
   type StreakStats,
 } from '../engine';
+import { setSttAuthToken } from '../audio/recognition';
+import { parseAndValidateBackup, serializeBackup } from '../storage/backup';
 import { getBundledDataset } from '../storage/dataset';
 import { storageAdapter } from '../storage/storage';
 import { syncWithServer, type SyncSummary } from '../storage/syncClient';
 import {
   buildDefaultSettings,
   createEventId,
-  mergeWithDefaults,
   type DatasetBundle,
-  type ExportBackup,
   type UserSettings,
 } from '../storage/types';
 import type { SyncBannerState } from '../components/SyncBadge';
@@ -143,6 +143,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
         ]);
         if (!active) return;
         settingsRef.current = loadedSettings;
+        setSttAuthToken(loadedSettings.syncToken, loadedSettings.syncUrl);
         setSettings(loadedSettings);
         setEvents(loadedEvents);
         if (loadedSettings.syncUrl.trim()) {
@@ -317,6 +318,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
     const next: UserSettings = { ...settingsRef.current, ...patch };
     settingsRef.current = next;
     await storageAdapter.saveSettings(next);
+    setSttAuthToken(next.syncToken, next.syncUrl);
     setSettings(next);
     if ('syncUrl' in patch) {
       if (next.syncUrl.trim()) {
@@ -363,29 +365,24 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
     [setClockMs],
   );
 
-  const exportBackupJson = useCallback((): string => {
-    const payload: ExportBackup = {
-      schemaVersion: 1,
-      exportedAt: new Date().toISOString(),
-      settings,
-      events,
-    };
-    return JSON.stringify(payload, null, 2);
-  }, [events, settings]);
+  const exportBackupJson = useCallback(
+    (): string => serializeBackup(settings, events),
+    [events, settings],
+  );
 
   const importBackupJson = useCallback(
     async (raw: string): Promise<{ count: number; settings: UserSettings }> => {
-      const parsed = JSON.parse(raw) as Partial<ExportBackup>;
-      if (!Array.isArray(parsed.events)) {
-        throw new Error('Backup JSON must contain an events array');
-      }
-      const nextSettings = mergeWithDefaults(parsed.settings ?? null);
+      const { events: validatedEvents, settings: nextSettings } = parseAndValidateBackup(
+        raw,
+        settingsRef.current,
+      );
+      await storageAdapter.replaceAll(validatedEvents, nextSettings);
       settingsRef.current = nextSettings;
-      await storageAdapter.replaceAll(parsed.events, nextSettings);
+      setSttAuthToken(nextSettings.syncToken, nextSettings.syncUrl);
       setSettings(nextSettings);
-      setEvents(parsed.events);
+      setEvents(validatedEvents);
       setClockMs(Date.now());
-      return { count: parsed.events.length, settings: nextSettings };
+      return { count: validatedEvents.length, settings: nextSettings };
     },
     [setClockMs],
   );

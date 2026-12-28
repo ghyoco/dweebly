@@ -20,7 +20,7 @@ import {
 } from '../src/components/ShinkaiMotifs';
 import { scenes } from '../src/components/Scenery';
 import { ShinkaiPressable } from '../src/components/ShinkaiPressable';
-import { testSyncConnection } from '../src/storage/syncClient';
+import { testSyncConnection, validateSyncUrl } from '../src/storage/syncClient';
 import type {
   DarkSceneId,
   LightSceneId,
@@ -68,12 +68,14 @@ function headingProps(level: 1 | 2): Partial<TextProps> {
   };
 }
 
-function isValidHttpUrl(raw: string): boolean {
+function getSyncUrlValidationError(raw: string): string | null {
   try {
-    const parsed = new URL(raw);
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
-  } catch {
-    return false;
+    validateSyncUrl(raw);
+    return null;
+  } catch (err) {
+    return err instanceof Error
+      ? `${err.message}. Use https:// (or http://localhost) without credentials or query strings.`
+      : 'Server URL is not valid. Use https:// (or http://localhost), then try again.';
   }
 }
 
@@ -101,9 +103,10 @@ function mapSyncError(err: unknown): string {
 function parseBackupEventCount(raw: string): number | null {
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || !('events' in parsed)) return null;
-    const events = (parsed as { events?: unknown }).events;
-    return Array.isArray(events) ? events.length : null;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const record = parsed as { schemaVersion?: unknown; events?: unknown };
+    if (record.schemaVersion !== 1 || !Array.isArray(record.events)) return null;
+    return record.events.length;
   } catch {
     return null;
   }
@@ -856,24 +859,27 @@ export default function SettingsScreen(): React.JSX.Element {
       }
       return;
     }
-    if (!isValidHttpUrl(nextUrl)) {
-      setSyncFeedback({
-        tone: 'danger',
-        text: 'Server URL is not valid. Start with http:// or https://, then try again.',
-      });
+    const urlError = getSyncUrlValidationError(nextUrl);
+    if (urlError) {
+      setSyncFeedback({ tone: 'danger', text: urlError });
       return;
     }
+    const normalizedUrl = validateSyncUrl(nextUrl);
     setBusySync(true);
     setSyncFeedback(null);
     try {
-      await updateSettings({ syncUrl: nextUrl, syncToken: nextToken });
-      const health = await testSyncConnection(nextUrl, nextToken);
-      const res = await syncNow({ syncUrl: nextUrl, syncToken: nextToken });
+      await updateSettings({ syncUrl: normalizedUrl, syncToken: nextToken });
+      const health = await testSyncConnection(normalizedUrl, nextToken);
+      const res = await syncNow({ syncUrl: normalizedUrl, syncToken: nextToken });
+      const connectedPrefix =
+        typeof health.eventsCount === 'number'
+          ? `Connected (${health.eventsCount} server events).`
+          : 'Connected.';
       setSyncFeedback(
         res
           ? {
               tone: 'success',
-              text: `Connected (${health.eventsCount} server events). Pushed ${res.pushed}, pulled ${res.pulled}.`,
+              text: `${connectedPrefix} Pushed ${res.pushed}, pulled ${res.pulled}.`,
             }
           : {
               tone: 'danger',

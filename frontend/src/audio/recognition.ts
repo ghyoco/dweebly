@@ -42,9 +42,40 @@ const MIN_SPEECH_MS = 280;
 const PRE_SPEECH_TIMEOUT_MS = 8000;
 const MAX_CAPTURE_MS = 9000;
 const STT_RECHECK_MS = 30_000;
+const STT_OK_TTL_MS = 5 * 60_000;
 
 let sttProbe: { available: boolean; checkedAt: number } | null = null;
 let sttProbeInFlight: Promise<boolean> | null = null;
+let sttAuthToken = '';
+
+function resolveSameOriginToken(token: string, syncUrl: string): string {
+  const trimmed = token.trim();
+  if (!trimmed || typeof window === 'undefined') return '';
+  const base = syncUrl.trim();
+  if (!base) return trimmed;
+  try {
+    return new URL(base).origin === window.location.origin ? trimmed : '';
+  } catch {
+    return '';
+  }
+}
+
+function sttHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = { ...extra };
+  if (sttAuthToken) headers.Authorization = `Bearer ${sttAuthToken}`;
+  return headers;
+}
+
+export function setSttAuthToken(token: string, syncUrl: string): void {
+  const next = resolveSameOriginToken(token, syncUrl);
+  if (next === sttAuthToken) return;
+  sttAuthToken = next;
+  sttProbe = null;
+  sttProbeInFlight = null;
+  if (typeof window !== 'undefined' && window.isSecureContext) {
+    void checkServerStt();
+  }
+}
 
 function browserVoice() {
   if (typeof window === 'undefined' || !window.isSecureContext) return;
@@ -68,17 +99,27 @@ function canRecordAudio(): boolean {
 
 async function checkServerStt(): Promise<boolean> {
   if (typeof window === 'undefined' || typeof fetch !== 'function') return false;
-  if (sttProbe && (sttProbe.available || Date.now() - sttProbe.checkedAt < STT_RECHECK_MS)) {
-    return sttProbe.available;
+  if (sttProbe) {
+    const ttl = sttProbe.available ? STT_OK_TTL_MS : STT_RECHECK_MS;
+    if (Date.now() - sttProbe.checkedAt < ttl) return sttProbe.available;
   }
-  sttProbeInFlight ??= fetch(`${window.location.origin}/stt/status`)
+  const tokenSnapshot = sttAuthToken;
+  sttProbeInFlight ??= fetch(`${window.location.origin}/stt/status`, {
+    headers: sttHeaders(),
+  })
     .then((res) => (res.ok ? (res.json() as Promise<{ available?: boolean }>) : { available: false }))
     .then((data) => {
-      sttProbe = { available: Boolean(data.available), checkedAt: Date.now() };
-      return sttProbe.available;
+      const available = Boolean(data.available);
+      if (sttAuthToken === tokenSnapshot) {
+        sttProbe = { available, checkedAt: Date.now() };
+      }
+      return available;
     })
-    .catch(() => {
-      sttProbe = { available: false, checkedAt: Date.now() };
+    .catch((err) => {
+      console.warn('[recognition] STT status probe failed:', err);
+      if (sttAuthToken === tokenSnapshot) {
+        sttProbe = { available: false, checkedAt: Date.now() };
+      }
       return false;
     })
     .finally(() => {
@@ -95,7 +136,8 @@ export function voiceUnavailable() {
   if (typeof window !== 'undefined' && !window.isSecureContext) {
     return 'The in-app mic needs HTTPS or localhost.';
   }
-  if (canRecordAudio() || browserVoice()) return '';
+  if (browserVoice()) return '';
+  if (canRecordAudio() && sttProbe?.available !== false) return '';
   return 'This browser doesn’t support the in-app mic.';
 }
 
@@ -177,6 +219,19 @@ function startBrowserSpeech({ signal, stopSignal, ready, onInterim, finish }: Ca
   mic.start();
 }
 
+function mapSttHttpFailure(status: number): string {
+  if (status === 401 || status === 403) {
+    sttProbe = { available: false, checkedAt: Date.now() };
+    return 'auth';
+  }
+  if (status === 429) return 'rate-limited';
+  if (status === 503) {
+    sttProbe = { available: false, checkedAt: Date.now() };
+    return 'busy';
+  }
+  return 'network';
+}
+
 async function submitRecordedWav(chunks: readonly Float32Array[], sampleRate: number, capture: Capture) {
   capture.onProcessing();
   try {
@@ -184,19 +239,26 @@ async function submitRecordedWav(chunks: readonly Float32Array[], sampleRate: nu
     const body = new Blob([wav as unknown as BlobPart], { type: 'audio/wav' });
     const res = await fetch(`${window.location.origin}/stt?mode=${capture.mode}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'audio/wav' },
+      headers: sttHeaders({ 'Content-Type': 'audio/wav' }),
       body,
       signal: capture.signal,
     });
-    if (!res.ok) throw new Error(`STT HTTP ${res.status}`);
+    if (capture.signal.aborted) return;
+    if (!res.ok) {
+      capture.finish([], mapSttHttpFailure(res.status));
+      return;
+    }
     const data = (await res.json()) as { text?: string; alternatives?: string[]; noSpeech?: boolean };
     if (capture.signal.aborted) return;
     const alts = Array.isArray(data.alternatives) ? data.alternatives.filter(Boolean) : [];
     if (alts.length === 0 && data.text?.trim()) alts.push(data.text.trim());
     if (alts.length > 0 && !data.noSpeech) capture.finish(alts);
     else capture.finish([], 'no-speech');
-  } catch {
-    if (!capture.signal.aborted) capture.finish([], 'network');
+  } catch (err) {
+    if (!capture.signal.aborted) {
+      console.warn('[recognition] STT upload failed:', err);
+      capture.finish([], 'network');
+    }
   }
 }
 

@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -74,3 +74,5 @@ if (!html.includes('id="japun-shinkai"')) {
   writeFileSync(INDEX_PATH, updated, 'utf8');
   console.log('Injected PWA icons, manifest, viewport-fit, and Shinkai styles into dist/index.html');
 }
+
+rmSync(path.join(ROOT, 'dist', 'metadata.json'), { force: true });

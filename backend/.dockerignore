@@ -1,0 +1,11 @@
+.env
+.env.*
+.venv
+.cache
+node_modules
+data/sync.sqlite
+data/sync.sqlite-*
+data/audio-cache
+*.log
+tests
+.git

@@ -2,6 +2,13 @@ import type { Rating, ReviewEvent, ReviewMode } from './types.ts';
 
 const VALID_MODES = new Set<ReviewMode>(['recognition', 'writing']);
 const VALID_RATINGS = new Set<Rating>([1, 2, 3, 4]);
+const MAX_PUSH_EVENTS = 500;
+const MAX_STRING_LEN = 128;
+const MAX_DURATION_MS = 86_400_000;
+const DEFAULT_PULL_LIMIT = 1000;
+const MAX_PULL_LIMIT = 2000;
+const ISO_TIMESTAMP_RE =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
 
 function readStringField(
   obj: Record<string, unknown>,
@@ -9,8 +16,10 @@ function readStringField(
   alias: string,
 ): string | null {
   const value = obj[primary] ?? obj[alias];
-  if (typeof value !== 'string' || value.trim().length === 0) return null;
-  return value.trim();
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || trimmed.length > MAX_STRING_LEN) return null;
+  return trimmed;
 }
 
 function readBooleanField(
@@ -38,8 +47,13 @@ function validateMetaFields(obj: Record<string, unknown>, index: number): {
   if (!VALID_RATINGS.has(rating)) {
     throw new Error(`events[${index}].rating must be 1, 2, 3, or 4`);
   }
-  if (typeof durationMs !== 'number' || !Number.isFinite(durationMs) || durationMs < 0) {
-    throw new Error(`events[${index}].durationMs must be a non-negative finite number`);
+  if (
+    typeof durationMs !== 'number' ||
+    !Number.isFinite(durationMs) ||
+    durationMs < 0 ||
+    durationMs > MAX_DURATION_MS
+  ) {
+    throw new Error(`events[${index}].durationMs must be between 0 and ${MAX_DURATION_MS}`);
   }
   return { mode, rating, durationMs: Math.round(durationMs) };
 }
@@ -54,7 +68,10 @@ export function parseReviewEvent(input: unknown, index: number): ReviewEvent {
   const reviewedAt = readStringField(obj, 'reviewedAt', 'reviewed_at');
   const deviceId = readStringField(obj, 'deviceId', 'device_id');
   if (!eventId || !itemId || !reviewedAt || !deviceId) {
-    throw new Error(`events[${index}] missing required string fields`);
+    throw new Error(`events[${index}] missing or oversized required string fields`);
+  }
+  if (!ISO_TIMESTAMP_RE.test(reviewedAt) || !Number.isFinite(Date.parse(reviewedAt))) {
+    throw new Error(`events[${index}].reviewedAt must be a valid ISO-8601 timestamp`);
   }
   const { mode, rating, durationMs } = validateMetaFields(obj, index);
   const skippedKnown = readBooleanField(obj, 'skippedKnown', 'skipped_known');
@@ -69,6 +86,9 @@ export function parsePushPayload(body: unknown): ReviewEvent[] {
   if (!Array.isArray(events)) {
     throw new Error('Request body must contain an "events" array');
   }
+  if (events.length > MAX_PUSH_EVENTS) {
+    throw new Error(`events array cannot exceed ${MAX_PUSH_EVENTS} items per request`);
+  }
   return events.map((entry, idx) => parseReviewEvent(entry, idx));
 }
 
@@ -80,6 +100,18 @@ export function parseSinceSeq(raw: string | null): number {
   const value = Number(raw);
   if (!Number.isSafeInteger(value)) {
     throw new Error('since_seq is out of range');
+  }
+  return value;
+}
+
+export function parsePullLimit(raw: string | null): number {
+  if (raw === null || raw === '') return DEFAULT_PULL_LIMIT;
+  if (!/^\d+$/.test(raw)) {
+    throw new Error(`limit must be an integer between 1 and ${MAX_PULL_LIMIT}`);
+  }
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < 1 || value > MAX_PULL_LIMIT) {
+    throw new Error(`limit must be an integer between 1 and ${MAX_PULL_LIMIT}`);
   }
   return value;
 }

@@ -26,7 +26,7 @@ function useAttempt({ item, typing, onChangeTyping, finish }: Props) {
     else setMiss(`Heard “${transcripts[0]}”. Try saying it again or type the reading.`);
   };
   const mode = item.reading.length === 1 && needsRomaji(item) ? 'kana' : 'word';
-  const voice = useJapaneseVoice(spoken, mode);
+  const voice = useJapaneseVoice(spoken, mode, () => setDictating(true));
   const edit = (text: string) => {
     setValue(text);
     setMiss('');

@@ -140,9 +140,16 @@ export function createNativeStorage(): StorageAdapter {
         'SELECT value FROM kv WHERE key = ?',
         'settings',
       );
-      const parsed = row ? (JSON.parse(row.value) as Partial<UserSettings>) : null;
+      let parsed: Partial<UserSettings> | null = null;
+      if (row) {
+        try {
+          parsed = JSON.parse(row.value) as Partial<UserSettings>;
+        } catch (err) {
+          console.warn('[storage.native] Corrupt settings JSON, falling back to defaults:', err);
+        }
+      }
       const merged = mergeWithDefaults(parsed);
-      if (!row) {
+      if (!row || !parsed) {
         await db.runAsync(
           'INSERT OR REPLACE INTO kv (key, value) VALUES (?, ?)',
           'settings',

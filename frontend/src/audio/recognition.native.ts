@@ -6,6 +6,10 @@ import { settleSpeechStop } from './speech';
 // Expo Go and builds made before microphone support can still use keyboard dictation.
 const mic = requireOptionalNativeModule<typeof ExpoSpeechRecognitionModule>('ExpoSpeechRecognition');
 
+export function setSttAuthToken(_token: string, _syncUrl: string): void {
+  // Native builds use on-device ExpoSpeechRecognition rather than web /stt.
+}
+
 export function voiceUnavailable() {
   return mic ? '' : 'The in-app mic needs a newer native build of Japun.';
 }

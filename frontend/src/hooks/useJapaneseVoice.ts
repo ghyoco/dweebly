@@ -17,6 +17,12 @@ export function voiceError(code: string) {
       return 'Microphone isn’t picking up sound. Check your input device or mute switch.';
     case 'no-match':
       return 'Heard sound, but couldn’t match a Japanese word. Try again or type your answer.';
+    case 'rate-limited':
+      return 'Too many voice checks. Wait a moment or type your answer.';
+    case 'busy':
+      return 'Voice check is busy right now. Try again in a moment or type your answer.';
+    case 'auth':
+      return 'Server voice check requires your sync token in Settings. Tap Speak again to use browser voice, or type your answer.';
     case 'network':
       return 'Speech recognition needs a connection. Try again or type your answer.';
     case 'speech-timeout':
@@ -55,7 +61,11 @@ function useCaptureCleanup() {
   return { activeRef, status, setStatus, level, setLevel, interim, setInterim, cancel, stop };
 }
 
-export function useJapaneseVoice(onTranscripts: (transcripts: string[]) => void, mode: VoiceMode = 'word') {
+export function useJapaneseVoice(
+  onTranscripts: (transcripts: string[]) => void,
+  mode: VoiceMode = 'word',
+  onUnavailable?: () => void,
+) {
   const { activeRef, status, setStatus, level, setLevel, interim, setInterim, cancel, stop } = useCaptureCleanup();
   const [error, setError] = useState('');
 
@@ -74,6 +84,7 @@ export function useJapaneseVoice(onTranscripts: (transcripts: string[]) => void,
       if (signal.aborted) return;
       cancel();
       if (transcripts.length > 0) onTranscripts(transcripts);
+      else if (code === 'unavailable' && onUnavailable) onUnavailable();
       else if (code !== 'aborted') setError(voiceError(code));
     };
     const ready = () => { if (!signal.aborted) setStatus('listening'); };

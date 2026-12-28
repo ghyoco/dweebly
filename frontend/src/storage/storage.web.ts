@@ -70,12 +70,12 @@ function readLocalJson<T>(key: string, fallback: T): T {
 }
 
 function writeLocalJson(key: string, value: unknown): void {
+  if (typeof localStorage === 'undefined') return;
   try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(key, JSON.stringify(value));
-    }
+    localStorage.setItem(key, JSON.stringify(value));
   } catch (err) {
     console.warn(`[storage.web] Failed writing ${key}:`, err);
+    throw err;
   }
 }
 

@@ -27,6 +27,8 @@ const PREFERRED_VOICES = [
   'google 日本語',
 ];
 
+const AUDIO_BACKOFF_MS = 15_000;
+
 // Retain active utterance at module scope so iOS Safari/WebKit does not GC it mid-speech.
 let activeUtterance: SpeechSynthesisUtterance | null = null;
 let webAudioEl: HTMLAudioElement | null = null;
@@ -34,6 +36,7 @@ let webAudioEl: HTMLAudioElement | null = null;
 let playbackId = 0;
 let lastSpeechStopAt = 0;
 let cachedNativeVoiceId: string | null | undefined;
+let audioBackoffUntil = 0;
 
 function scoreJapaneseVoice(name: string, lang: string, localService?: boolean): number {
   const lowerLang = lang.toLowerCase();
@@ -156,6 +159,9 @@ async function speakWebAudio(text: string): Promise<SpeechResult> {
   if (typeof window === 'undefined' || typeof Audio === 'undefined') {
     return { ok: false, error: 'HTMLAudioElement unavailable' };
   }
+  if (Date.now() < audioBackoffUntil) {
+    return { ok: false, error: 'Neural audio cooling down' };
+  }
   try {
     if (!webAudioEl) {
       webAudioEl = new Audio();
@@ -165,9 +171,11 @@ async function speakWebAudio(text: string): Promise<SpeechResult> {
     webAudioEl.src = `${window.location.origin}/audio?text=${encodeURIComponent(text)}`;
     webAudioEl.currentTime = 0;
     await webAudioEl.play();
+    audioBackoffUntil = 0;
     return { ok: true };
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') return { ok: false, error: err.message };
+    audioBackoffUntil = Date.now() + AUDIO_BACKOFF_MS;
     const msg = err instanceof Error ? err.message : 'Neural audio playback failed';
     console.warn('[speech] neural audio failed, falling back:', msg);
     return { ok: false, error: msg };
