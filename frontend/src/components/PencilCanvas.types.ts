@@ -18,6 +18,7 @@ export interface PencilCanvasProps {
   pencilOnly: boolean;
   size: number;
   showReferenceOverlay: boolean;
+  autoDemo: boolean;
   ghostTrigger: number;
   disabled?: boolean;
   onStrokeAccepted?: (completedCount: number, totalStrokes: number) => void;

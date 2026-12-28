@@ -14,7 +14,7 @@ import { useRouter } from 'expo-router';
 import { Check, Eye, HelpCircle, PenTool, Volume2, X } from 'lucide-react-native';
 import { PracticeRecap } from '../src/components/PracticeRecap';
 import { scenes, Fade } from '../src/components/Scenery';
-import { buildQuizDistractors, type LearningItem, type Rating } from '../src/engine';
+import { buildQuizDistractors, cardKey, type LearningItem, type Rating } from '../src/engine';
 import { speakJapanese } from '../src/audio/speech';
 import { ReadingCheck } from '../src/components/ReadingCheck';
 import { RatingBar } from '../src/components/RatingBar';
@@ -353,7 +353,7 @@ function AnswerRevealSection({
         palette={palette}
         onPracticeWrite={onPracticeWrite}
       />
-      <RatingBar palette={palette} onRate={onRate} disabled={submitting} />
+      <RatingBar itemId={item.id} mode="recognition" palette={palette} onRate={onRate} disabled={submitting} />
     </View>
   );
 }
@@ -361,7 +361,7 @@ function AnswerRevealSection({
 export default function WordsScreen(): React.JSX.Element {
   const router = useRouter();
   const { width } = useWindowDimensions();
-  const { palette, dataset, settings, wordsQueue, todayStats, recordReview } = useApp();
+  const { palette, dataset, settings, wordsQueue, todayStats, cardStates, recordReview } = useApp();
 
   const [quizMode, setQuizMode] = useState(settings.quizModeDefault);
   const [showRomaji, setShowRomaji] = useState(true);
@@ -375,11 +375,12 @@ export default function WordsScreen(): React.JSX.Element {
   const cardStartedAt = useRef<number>(0);
 
   const currentItem = wordsQueue.queue[0];
+  const attempt = currentItem ? cardStates.get(cardKey(currentItem.id, 'recognition'))?.reps ?? 0 : 0;
   const isNarrow = width < 380;
 
   useEffect(() => {
     cardStartedAt.current = Date.now();
-  }, [currentItem?.id]);
+  }, [currentItem?.id, attempt]);
 
   const reviewError =
     currentItem !== undefined && reviewErrorState?.itemId === currentItem.id
@@ -393,8 +394,8 @@ export default function WordsScreen(): React.JSX.Element {
   const quizChoices = useMemo(() => {
     if (!currentItem || !quizMode) return [];
     const distractors = buildQuizDistractors(currentItem, dataset.items, 3);
-    return deterministicShuffle([currentItem, ...distractors], currentItem.id);
-  }, [currentItem, dataset.items, quizMode]);
+    return deterministicShuffle([currentItem, ...distractors], `${currentItem.id}:${attempt}`);
+  }, [currentItem, dataset.items, quizMode, attempt]);
 
   const handleRate = async (rating: Rating) => {
     if (!currentItem || submitting) return;
@@ -419,7 +420,7 @@ export default function WordsScreen(): React.JSX.Element {
 
   const isAnswerShown = quizMode ? selectedChoiceId !== null : revealed;
   const quizCorrect = selectedChoiceId === currentItem.id;
-  const quizFeedback = quizCorrect ? 'Correct. Rate your recall.' : 'Not quite. Rate Again to review sooner.';
+  const quizFeedback = quizCorrect ? 'Correct. Rate your recall.' : 'Not quite. Choose Again to retry this card now.';
   const compact = isAnswerShown || quizMode;
   const available = Math.min(width, 700) - (compact ? 150 : 98);
   const fontSize = Math.min(compact ? 58 : isNarrow ? 74 : 96,

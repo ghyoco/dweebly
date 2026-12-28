@@ -19,6 +19,12 @@ In Words, use **Listen** to hear the model reading, then **Speak** to repeat it 
 
 Typed checks work offline and on native devices. Use romaji for kana prompts and either kana or romaji for kanji prompts. After a miss, retry or choose **Study the answer**. Only rating the card updates the review schedule.
 
+### Writing and review timing
+
+Each writing prompt plays the word once. During the first repetition, each character demonstrates its strokes in order. Start drawing to interrupt the demonstration. Reduced motion shows the completed guide.
+
+The four rating buttons preview the next review interval for that card. **Again** records the miss and immediately repeats the same item, including all configured writing repetitions. The card counts once toward daily completion after a **Hard**, **Good**, or **Easy** rating. Reading and writing maintain separate schedules.
+
 ## Architecture
 
 - `frontend/` — Expo SDK 53 (React Native + Expo Router + Expo Web) app, iPad/iPhone UI, offline storage seam (`expo-sqlite` on native, IndexedDB on web), and `assets/data/` offline bundle.

@@ -4,7 +4,6 @@ import {
   buildDailyQueue,
   cardKey,
   computeStreak,
-  localDay,
   replayEvents,
   type CardState,
   type DailyQueue,
@@ -85,19 +84,6 @@ function useStudyClock(): [number, React.Dispatch<React.SetStateAction<number>>]
   }, [clockMs]);
 
   return [clockMs, setClockMs];
-}
-
-function countReviewsToday(events: readonly ReviewEvent[], mode: ReviewMode, now: Date): number {
-  const today = localDay(now);
-  const seen = new Set<string>();
-  for (const ev of events) {
-    if (ev.mode !== mode || ev.skippedKnown) continue;
-    const ms = Date.parse(ev.reviewedAt);
-    if (Number.isFinite(ms) && localDay(new Date(ms)) === today) {
-      seen.add(ev.itemId);
-    }
-  }
-  return seen.size;
 }
 
 function deriveMasteredChars(
@@ -232,15 +218,15 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
   );
 
   const todayStats = useMemo<TodayStats>(() => {
-    const wordsDone = countReviewsToday(events, 'recognition', now);
-    const writingDone = countReviewsToday(events, 'writing', now);
+    const wordsDone = wordsQueue.completedToday;
+    const writingDone = writingQueue.completedToday;
     return {
       wordsDone,
       wordsTarget: wordsDone + wordsQueue.queue.length,
       writingDone,
       writingTarget: writingDone + writingQueue.queue.length,
     };
-  }, [events, now, wordsQueue.queue.length, writingQueue.queue.length]);
+  }, [wordsQueue, writingQueue]);
 
   const masteredChars = useMemo(
     () => deriveMasteredChars(dataset, cardStates),

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Image,
   Platform,
@@ -10,7 +10,7 @@ import {
   type TextProps,
   type ViewProps,
 } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   ArrowLeftRight,
   ArrowRight,
@@ -22,8 +22,8 @@ import {
   SkipForward,
   Volume2,
 } from 'lucide-react-native';
-import { getWritingTargets, type LearningItem, type Rating } from '../src/engine';
-import { speakJapanese } from '../src/audio/speech';
+import { cardKey, getWritingTargets, type LearningItem, type Rating } from '../src/engine';
+import { speakJapanese, stopSpeech } from '../src/audio/speech';
 import { PencilCanvas } from '../src/components/PencilCanvas';
 import { RatingBar } from '../src/components/RatingBar';
 import { PracticeRecap } from '../src/components/PracticeRecap';
@@ -50,6 +50,18 @@ function speakSafe(text: string): void {
   speakJapanese(text).catch((err) => {
     console.warn('[Write] Speech playback failed:', err);
   });
+}
+
+function useWritingSound(key: string, reading?: string) {
+  const played = useRef<string | null>(null);
+  useFocusEffect(useCallback(() => {
+    if (!reading) return;
+    if (played.current !== key) {
+      played.current = key;
+      speakSafe(reading);
+    }
+    return stopSpeech;
+  }, [key, reading]));
 }
 
 interface WriteSessionState {
@@ -88,6 +100,7 @@ function advanceSessionStep(
       charIdx: prev.charIdx + 1,
       showOverlay: false,
       ghostTrigger: 0,
+      canvasResetKey: 0,
       autoAdvancePaused: false,
     };
   }
@@ -98,10 +111,15 @@ function advanceSessionStep(
       completedChars: targets.map(() => false),
       showOverlay: false,
       ghostTrigger: 0,
+      canvasResetKey: 0,
       autoAdvancePaused: false,
     };
   }
   return {};
+}
+
+function completionLabel(reps: number): string {
+  return reps === 1 ? 'Writing complete' : `All ${reps} reps complete`;
 }
 
 function RepTrackerRow({
@@ -122,7 +140,7 @@ function RepTrackerRow({
   return (
     <View style={styles.repRow}>
       <Text style={[styles.repLabel, { color: allRepsDone ? palette.success : palette.ink }]}>
-        {allRepsDone ? `All ${repsTarget} reps complete` : `Rep ${roundIdx + 1} of ${repsTarget}`}
+        {allRepsDone ? completionLabel(repsTarget) : `Rep ${roundIdx + 1} of ${repsTarget}`}
       </Text>
       <View style={styles.repPips}>
         {Array.from({ length: repsTarget }, (_, idx) => {
@@ -411,7 +429,7 @@ function CompletionBanner({
           <Check size={15} color={palette.success} strokeWidth={2.5} />
           <Text style={[styles.doneTitle, { color: palette.success }]}>
             {allRepsDone ? (
-              `All ${repsTarget} reps complete`
+              completionLabel(repsTarget)
             ) : hasNextChar ? (
               <>
                 Character{' '}
@@ -470,9 +488,8 @@ function CompletionBanner({
             <Text style={styles.jpRegularInline} {...JA_TEXT_PROPS}>
               {item.surface}
             </Text>
-            :
           </Text>
-          <RatingBar palette={palette} onRate={onRate} disabled={submitting} />
+          <RatingBar itemId={item.id} mode="writing" palette={palette} onRate={onRate} disabled={submitting} />
           {reviewError ? (
             <Text
               accessibilityLiveRegion="polite"
@@ -567,6 +584,7 @@ export default function WriteScreen(): React.JSX.Element {
   const {
     palette,
     events,
+    cardStates,
     dataset,
     settings,
     writingQueue,
@@ -588,7 +606,12 @@ export default function WriteScreen(): React.JSX.Element {
     return getWritingTargets(currentItem, masteredChars, settings.writeFullWord);
   }, [currentItem, masteredChars, settings.writeFullWord]);
 
-  const sessionKey = `${currentItem?.id ?? ''}:${settings.writeFullWord}:${repsTarget}:${targets.join('')}`;
+  // A successful free practice rating is saved before the router returns to the daily queue.
+  const [freeAttempt, setFreeAttempt] = useState(0);
+  const dailyAttempt = currentItem ? cardStates.get(cardKey(currentItem.id, 'writing'))?.reps ?? 0 : 0;
+  const promptKey = `${currentItem?.id ?? ''}:${isFreePractice ? 'free-' + freeAttempt : dailyAttempt}`;
+  const sessionKey = `${promptKey}:${settings.writeFullWord}:${repsTarget}:${targets.join('')}`;
+  useWritingSound(promptKey, currentItem?.reading);
   const [session, setSession] = useState<WriteSessionState>(() =>
     createSessionBase(sessionKey, targets.length),
   );
@@ -682,12 +705,20 @@ export default function WriteScreen(): React.JSX.Element {
     });
   };
 
+  const selectCharacter = (idx: number) => {
+    if (idx === charIdx) return;
+    patchSession(() => ({
+      charIdx: idx, ghostTrigger: 0, canvasResetKey: 0, showOverlay: false, autoAdvancePaused: false,
+    }));
+  };
+
   const handleClearCurrent = () => {
     patchSession((prev) => ({
       completedChars: prev.completedChars.map((done, idx) => (idx === prev.charIdx ? false : done)),
       completedRounds: Math.min(prev.completedRounds, prev.roundIdx),
       autoAdvancePaused: false,
       showOverlay: false,
+      ghostTrigger: 0,
       canvasResetKey: prev.canvasResetKey + 1,
     }));
   };
@@ -698,7 +729,10 @@ export default function WriteScreen(): React.JSX.Element {
     setReviewErrorState(null);
     try {
       await recordReview(currentItem.id, 'writing', rating, Date.now() - itemStartedAt.current);
-      if (isFreePractice) router.replace('/write');
+      if (isFreePractice) {
+        if (rating === 1) setFreeAttempt(n => n + 1);
+        else router.replace('/write');
+      }
     } catch (err) {
       console.error('[Write] Failed to save writing review:', err);
       setReviewErrorState({
@@ -759,13 +793,14 @@ export default function WriteScreen(): React.JSX.Element {
   const canvasPanel = (
     <View style={styles.canvasColumn}>
       <PencilCanvas
-        key={`${currentItem.id}-${roundIdx}-${charIdx}-${canvasResetKey}`}
+        key={`${sessionKey}-${roundIdx}-${charIdx}-${canvasResetKey}`}
         char={activeChar}
         strokes={activeStrokes}
         palette={palette}
         pencilOnly={settings.pencilOnly}
         size={canvasSize}
         showReferenceOverlay={isCurrentCharDone ? showOverlay : trace}
+        autoDemo={roundIdx === 0 && canvasResetKey === 0 && !isCurrentCharDone}
         ghostTrigger={ghostTrigger}
         onCharacterComplete={handleCharacterComplete}
       />
@@ -812,13 +847,7 @@ export default function WriteScreen(): React.JSX.Element {
                   completedChars={completedChars}
                   palette={palette}
                   compact={false}
-                  onSelectChar={(idx) =>
-                    patchSession(() => ({
-                      charIdx: idx,
-                      showOverlay: false,
-                      autoAdvancePaused: false,
-                    }))
-                  }
+                  onSelectChar={selectCharacter}
                 />
                 {controlsNode}
                 {doneBannerNode}
@@ -858,13 +887,7 @@ export default function WriteScreen(): React.JSX.Element {
                   completedChars={completedChars}
                   palette={palette}
                   compact
-                  onSelectChar={(idx) =>
-                    patchSession(() => ({
-                      charIdx: idx,
-                      showOverlay: false,
-                      autoAdvancePaused: false,
-                    }))
-                  }
+                  onSelectChar={selectCharacter}
                 />
               </View>
             </View>

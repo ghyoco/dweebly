@@ -4,6 +4,7 @@ import {
   cardKey,
   createInitialCardState,
   scheduleCard,
+  reviewIntervalHours,
   replayEvents,
   buildDailyQueue,
   buildQuizDistractors,
@@ -197,5 +198,54 @@ describe('fsrs', () => {
       longest: 4,
       reviewedToday: false,
     });
+  });
+});
+
+describe('Immediate retries', () => {
+  const items = makeItems('hiragana', 4);
+  const now = new Date(2026, 5, 15, 12);
+  const earlier = new Date(2026, 5, 1, 12).toISOString();
+
+  for (const mode of ['writing', 'recognition'] as const) {
+    it(`repeats the last new ${mode} card even at both limits until it is finished`, () => {
+      const events: ReviewEvent[] = [];
+      const queue = () => buildDailyQueue(items, replayEvents(events), mode,
+        { dailyNewLimit: 1, dailyReviewLimit: 0 }, now);
+      for (const id of ['a', 'b']) {
+        events.push(makeEvent(id, items[0].id, 1, now.toISOString(), { mode }));
+        assert.deepEqual(queue().queue, [items[0]]);
+        assert.equal(queue().completedToday, 0);
+        assert.equal(queue().remainingNewToday, 0);
+      }
+      events.push(makeEvent('c', items[0].id, 3, now.toISOString(), { mode }));
+      assert.equal(queue().completedToday, 1);
+      assert.deepEqual(queue().queue, []);
+      assert.equal(replayEvents(events).get(cardKey(items[0].id, mode))?.reps, 3);
+    });
+  }
+
+  it('prioritizes retries over overdue cards without consuming an extra review slot', () => {
+    const events = items.map(item => makeEvent(item.id, item.id, 3, earlier));
+    const queue = () => buildDailyQueue(items, replayEvents(events), 'recognition',
+      { dailyReviewLimit: 2 }, now);
+    events.push(makeEvent('again', items[0].id, 1, now.toISOString()));
+    assert.deepEqual(queue().queue, items.slice(0, 2));
+    events.push(makeEvent('good', items[0].id, 3, now.toISOString()));
+    assert.deepEqual(queue().queue, [items[1]]);
+    assert.equal(queue().completedToday, 1);
+    assert.equal(buildDailyQueue(items, replayEvents(events), 'writing', {}, now).completedToday, 0);
+  });
+
+  it('shows intervals consistent with the actual saved schedule', () => {
+    const first = createInitialCardState(items[0].id, 'recognition');
+    const later = scheduleCard(first, makeEvent('first', items[0].id, 3, earlier));
+    for (const card of [first, later]) {
+      for (const rating of [1, 2, 3, 4] as const) {
+        const scheduled = scheduleCard(card, makeEvent('test', card.itemId, rating, now.toISOString()));
+        const delay = Date.parse(scheduled.dueAt) - now.getTime();
+        assert.equal(reviewIntervalHours(card, rating, now) * 3600000, delay);
+      }
+    }
+    assert.deepEqual(([1, 2, 3, 4] as const).map(r => reviewIntervalHours(first, r, now)), [0, 12, 72, 384]);
   });
 });

@@ -1,6 +1,9 @@
 import React from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
-import type { Rating } from '../engine';
+import {
+  cardKey, createInitialCardState, reviewIntervalHours, type Rating, type ReviewMode,
+} from '../engine';
+import { useApp } from '../state/AppContext';
 import {
   FONTS,
   RATING_OPTIONS,
@@ -10,6 +13,8 @@ import {
 import { ShinkaiPressable } from './ShinkaiPressable';
 
 export interface RatingBarProps {
+  itemId: string;
+  mode: ReviewMode;
   palette: ThemePalette;
   onRate: (rating: Rating) => void;
   disabled?: boolean;
@@ -31,21 +36,33 @@ function getToneColors(palette: ThemePalette, tone: RatingTone) {
   }
 }
 
+function formatDelay(hours: number): string {
+  if (hours === 0) return 'Now';
+  if (hours < 24) return `${hours} hr`;
+  return hours === 24 ? '1 day' : `${hours / 24} days`;
+}
+
 export function RatingBar({
+  itemId,
+  mode,
   palette,
   onRate,
   disabled = false,
 }: RatingBarProps): React.JSX.Element {
+  const { cardStates } = useApp();
+  const card = cardStates.get(cardKey(itemId, mode)) ?? createInitialCardState(itemId, mode);
+  const now = new Date();
   return (
     <View style={styles.row}>
       {RATING_OPTIONS.map((opt) => {
         const tone = getToneColors(palette, opt.tone);
+        const delay = formatDelay(reviewIntervalHours(card, opt.rating, now));
         return (
           <ShinkaiPressable
             key={opt.rating}
             disabled={disabled}
             onPress={() => onRate(opt.rating)}
-            accessibilityLabel={`${opt.label} (${opt.jpLabel})`}
+            accessibilityLabel={`${opt.label} (${opt.jpLabel}) · ${delay}`}
             style={({ pressed }) => [
               styles.btn,
               {
@@ -59,6 +76,7 @@ export function RatingBar({
               {opt.jpLabel}
             </Text>
             <Text style={[styles.label, { color: tone.fg }]}>{opt.label}</Text>
+            <Text style={[styles.delay, { color: tone.fg }]}>{delay}</Text>
           </ShinkaiPressable>
         );
       })}
@@ -83,6 +101,7 @@ const styles = StyleSheet.create({
     borderWidth: 1.25,
     gap: 2,
   },
+  delay: { fontFamily: FONTS.sansMedium, fontSize: 12, lineHeight: 16 },
   jp: {
     fontFamily: FONTS.brush,
     fontSize: 20,

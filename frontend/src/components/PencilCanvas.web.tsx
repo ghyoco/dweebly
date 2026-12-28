@@ -9,6 +9,7 @@ import {
   type InkPoint,
   type Point2D,
 } from '../engine';
+import { useStrokeGuide } from '../hooks/useStrokeGuide';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { cardShadowStyle, FONTS, type ThemePalette } from '../theme/tokens';
 import {
@@ -135,12 +136,14 @@ function CanvasFooter({
   currentStrokeIdx,
   totalStrokes,
   isComplete,
+  demonstrating,
   feedback,
   palette,
 }: {
   currentStrokeIdx: number;
   totalStrokes: number;
   isComplete: boolean;
+  demonstrating: boolean;
   feedback: CanvasFeedback | null;
   palette: ThemePalette;
 }): React.JSX.Element {
@@ -151,7 +154,8 @@ function CanvasFooter({
   return (
     <View style={styles.footerRow}>
       <Text style={[styles.counter, { color: palette.inkMuted }]}>
-        {formatStrokeCounter(currentStrokeIdx, totalStrokes, isComplete)}
+        {demonstrating ? `Demo · Stroke ${currentStrokeIdx + 1} / ${totalStrokes}`
+          : formatStrokeCounter(currentStrokeIdx, totalStrokes, isComplete)}
       </Text>
       <View accessibilityLiveRegion="polite" {...WEB_STATUS_PROPS}>
         {feedback ? (
@@ -178,6 +182,7 @@ function PencilCanvasInner({
   pencilOnly,
   size,
   showReferenceOverlay,
+  autoDemo,
   ghostTrigger,
   disabled = false,
   onStrokeAccepted,
@@ -189,15 +194,12 @@ function PencilCanvasInner({
   const activeStrokeRef = useRef<InkPoint[]>([]);
   const activePointerIdRef = useRef<number | null>(null);
   const rejectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const ghostTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const ghostRafRef = useRef<number>(0);
   const [shakeAnim] = useState(() => new Animated.Value(0));
 
   const [acceptedStrokes, setAcceptedStrokes] = useState<AcceptedStroke[]>([]);
   const [consecutiveMisses, setConsecutiveMisses] = useState(0);
   const [feedback, setFeedback] = useState<CanvasFeedback | null>(null);
   const [rejectFlashPath, setRejectFlashPath] = useState<string | null>(null);
-  const [ghostProgress, setGhostProgress] = useState<number | null>(null);
   const [livePath, setLivePath] = useState<string>('');
 
   const referencePolylines = useMemo(() => extractNormalizedPolylines(strokes), [strokes]);
@@ -205,43 +207,16 @@ function PencilCanvasInner({
   const currentStrokeIdx = acceptedStrokes.length;
   const isComplete = totalStrokes > 0 && currentStrokeIdx >= totalStrokes;
 
-  useEffect(() => {
-    return () => {
-      if (rejectTimerRef.current) clearTimeout(rejectTimerRef.current);
-      if (ghostTimerRef.current) clearTimeout(ghostTimerRef.current);
-      if (ghostRafRef.current) cancelAnimationFrame(ghostRafRef.current);
-    };
+  const { frame, stop, play: startGhostAnimation } = useStrokeGuide(
+    currentStrokeIdx, totalStrokes, autoDemo, ghostTrigger, reducedMotion,
+  );
+  const guideIndex = frame?.index ?? currentStrokeIdx;
+  const ghostProgress = frame?.progress ?? null;
+  const demonstrating = frame?.demo ?? false;
+
+  useEffect(() => () => {
+    if (rejectTimerRef.current) clearTimeout(rejectTimerRef.current);
   }, []);
-
-  const startGhostAnimation = useCallback(() => {
-    if (isComplete || !referencePolylines[currentStrokeIdx]) return;
-    if (ghostTimerRef.current) clearTimeout(ghostTimerRef.current);
-    if (ghostRafRef.current) cancelAnimationFrame(ghostRafRef.current);
-    const start = performance.now();
-    const duration = 950;
-    const step = (now: number) => {
-      const t = Math.min(1, (now - start) / duration);
-      setGhostProgress(t);
-      if (t < 1) {
-        ghostRafRef.current = requestAnimationFrame(step);
-      } else {
-        ghostRafRef.current = 0;
-        ghostTimerRef.current = setTimeout(() => setGhostProgress(null), 420);
-      }
-    };
-    ghostRafRef.current = requestAnimationFrame(step);
-    return () => {
-      if (ghostRafRef.current) {
-        cancelAnimationFrame(ghostRafRef.current);
-        ghostRafRef.current = 0;
-      }
-    };
-  }, [currentStrokeIdx, isComplete, referencePolylines]);
-
-  useEffect(() => {
-    if (ghostTrigger === 0) return;
-    return startGhostAnimation();
-  }, [ghostTrigger, startGhostAnimation]);
 
   const triggerShake = useCallback(() => {
     if (reducedMotion) return;
@@ -269,14 +244,15 @@ function PencilCanvasInner({
     ctx.fillRect(0, 0, size, size);
     drawGenkoGrid(ctx, size, palette.gridLine, palette.gridInnerBorder);
 
-    if (showReferenceOverlay) {
-      referencePolylines.forEach((poly) => {
-        drawPolyline(ctx, poly, size, palette.ghostStroke, Math.max(5, size * 0.028));
+    if (showReferenceOverlay || demonstrating) {
+      referencePolylines.forEach((poly, idx) => {
+        const ink = demonstrating && idx < guideIndex ? palette.canvasInk : palette.ghostStroke;
+        drawPolyline(ctx, poly, size, ink, Math.max(5, size * 0.028));
       });
     }
 
     const showAutoGhost = !isComplete && shouldShowProgressiveHint(consecutiveMisses);
-    const activeRef = referencePolylines[currentStrokeIdx];
+    const activeRef = referencePolylines[guideIndex];
     if (activeRef && (showAutoGhost || ghostProgress !== null)) {
       drawGhostGuide(ctx, activeRef, size, palette, showAutoGhost, ghostProgress);
     }
@@ -289,7 +265,8 @@ function PencilCanvasInner({
   }, [
     acceptedStrokes,
     consecutiveMisses,
-    currentStrokeIdx,
+    demonstrating,
+    guideIndex,
     ghostProgress,
     isComplete,
     livePath,
@@ -365,6 +342,7 @@ function PencilCanvasInner({
     (e: React.PointerEvent<HTMLCanvasElement>) => {
       if (disabled || isComplete) return;
       if (pencilOnly && e.pointerType !== 'pen') return;
+      stop();
       const canvas = canvasRef.current;
       if (!canvas) return;
       e.preventDefault();
@@ -378,7 +356,7 @@ function PencilCanvasInner({
       activeStrokeRef.current = [pt];
       setLivePath(buildPixelBrushSvgPath([pt], size));
     },
-    [disabled, isComplete, pencilOnly, size, toCanvasPoint],
+    [disabled, isComplete, pencilOnly, size, stop, toCanvasPoint],
   );
 
   const handlePointerMove = useCallback(
@@ -459,7 +437,8 @@ function PencilCanvasInner({
       </Animated.View>
 
       <CanvasFooter
-        currentStrokeIdx={currentStrokeIdx}
+        demonstrating={demonstrating}
+        currentStrokeIdx={guideIndex}
         totalStrokes={totalStrokes}
         isComplete={isComplete}
         feedback={feedback}

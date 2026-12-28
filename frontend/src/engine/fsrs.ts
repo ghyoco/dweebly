@@ -12,6 +12,7 @@ export interface CardState {
   state: CardStatus;
   dueAt: string;
   lastReviewedAt: string | null;
+  lastRating: Rating | null;
   firstReviewedAt: string | null;
   knownSkipped: boolean;
 }
@@ -38,6 +39,7 @@ export interface DailyQueue {
   newItems: LearningItem[];
   queue: LearningItem[];
   totalDueCount: number;
+  completedToday: number;
   remainingNewToday: number;
   remainingReviewsToday: number;
 }
@@ -132,7 +134,7 @@ function nextStateAndDue(
 ): { state: CardStatus; dueAt: string } {
   if (rating === 1) {
     const state: CardStatus = prevState === 'review' || prevState === 'relearning' ? 'relearning' : 'learning';
-    return { state, dueAt: new Date(reviewedMs + 10 * MS_PER_MINUTE).toISOString() };
+    return { state, dueAt: new Date(reviewedMs).toISOString() };
   }
   if (rating === 2 && prevState !== 'review') {
     return { state: 'learning', dueAt: new Date(reviewedMs + 12 * 60 * MS_PER_MINUTE).toISOString() };
@@ -156,6 +158,7 @@ export function createInitialCardState(itemId: string, mode: ReviewMode): CardSt
     state: 'new',
     dueAt: new Date(0).toISOString(),
     lastReviewedAt: null,
+    lastRating: null,
     firstReviewedAt: null,
     knownSkipped: false,
   };
@@ -175,9 +178,24 @@ function scheduleKnownSkip(
     state: 'review',
     dueAt: new Date(reviewedMs + 180 * MS_PER_DAY).toISOString(),
     lastReviewedAt: event.reviewedAt,
+    lastRating: event.rating,
     firstReviewedAt: card.firstReviewedAt ?? event.reviewedAt,
     knownSkipped: true,
   };
+}
+
+function reviewTiming(card: CardState, rating: Rating, reviewedMs: number, weights: readonly number[]) {
+  const elapsedDays = card.lastReviewedAt
+    ? Math.max(0, (reviewedMs - Date.parse(card.lastReviewedAt)) / MS_PER_DAY)
+    : 0;
+  const stability = nextStability(card, rating, elapsedDays, weights);
+  return { stability, ...nextStateAndDue(card.state, rating, stability, reviewedMs) };
+}
+
+export function reviewIntervalHours(card: CardState, rating: Rating, now: Date): number {
+  const ms = now.getTime();
+  const { dueAt } = reviewTiming(card, rating, ms, FSRS5_DEFAULT_WEIGHTS);
+  return (Date.parse(dueAt) - ms) / (60 * MS_PER_MINUTE);
 }
 
 export function scheduleCard(
@@ -189,13 +207,9 @@ export function scheduleCard(
   if (!Number.isFinite(reviewedMs)) throw new Error(`Invalid reviewedAt timestamp: "${event.reviewedAt}"`);
   if (event.skippedKnown) return scheduleKnownSkip(card, event, reviewedMs, weights);
 
-  const elapsedDays = card.lastReviewedAt
-    ? Math.max(0, (reviewedMs - Date.parse(card.lastReviewedAt)) / MS_PER_DAY)
-    : 0;
-  const stability = nextStability(card, event.rating, elapsedDays, weights);
+  const { stability, state, dueAt } = reviewTiming(card, event.rating, reviewedMs, weights);
   const isNew = card.state === 'new' || card.reps === 0;
   const difficulty = isNew ? initialDifficulty(event.rating, weights) : nextDifficulty(card.difficulty, event.rating, weights);
-  const { state, dueAt } = nextStateAndDue(card.state, event.rating, stability, reviewedMs);
   return {
     ...card,
     stability: Number(stability.toFixed(4)),
@@ -205,6 +219,7 @@ export function scheduleCard(
     state,
     dueAt,
     lastReviewedAt: event.reviewedAt,
+    lastRating: event.rating,
     firstReviewedAt: card.firstReviewedAt ?? event.reviewedAt,
     knownSkipped: false,
   };
@@ -287,22 +302,39 @@ function countTodayUsage(
   states: ReadonlyMap<string, CardState>,
   mode: ReviewMode,
   now: Date,
-): { introducedToday: number; completedReviewsToday: number } {
+) {
   const today = localDay(now);
-  const nowMs = now.getTime();
+  const retries = new Set<string>();
   let introducedToday = 0;
-  let completedReviewsToday = 0;
+  let reviewSlotsUsed = 0;
+  let completedToday = 0;
   for (const st of states.values()) {
     if (st.mode !== mode || st.knownSkipped || !st.lastReviewedAt) continue;
-    const firstDay = st.firstReviewedAt ? localDay(new Date(st.firstReviewedAt)) : null;
-    const lastDay = localDay(new Date(st.lastReviewedAt));
-    if (firstDay === today) {
-      introducedToday += 1;
-    } else if (lastDay === today && Date.parse(st.dueAt) > nowMs) {
-      completedReviewsToday += 1;
-    }
+    if (localDay(new Date(st.lastReviewedAt)) !== today) continue;
+    const isNew = st.firstReviewedAt && localDay(new Date(st.firstReviewedAt)) === today;
+    if (isNew) introducedToday++;
+    else if (st.lastRating === 1 || Date.parse(st.dueAt) > now.getTime()) reviewSlotsUsed++;
+    if (st.lastRating === 1) retries.add(st.itemId);
+    else completedToday++;
   }
-  return { introducedToday, completedReviewsToday };
+  return { introducedToday, reviewSlotsUsed, completedToday, retries };
+}
+
+function dueItems(
+  items: readonly LearningItem[],
+  states: ReadonlyMap<string, CardState>,
+  mode: ReviewMode,
+  retries: ReadonlySet<string>,
+  now: Date,
+) {
+  const due = items.flatMap(item => {
+    const card = states.get(cardKey(item.id, mode));
+    if (!card || card.knownSkipped || Date.parse(card.dueAt) > now.getTime()) return [];
+    return [{ item, time: Date.parse(card.dueAt), retry: retries.has(item.id) }];
+  });
+  // Retry the most recent miss first, then work through the oldest scheduled reviews.
+  return due.sort((a, b) => Number(b.retry) - Number(a.retry)
+    || (a.retry ? b.time - a.time : a.time - b.time) || compareItems(a.item, b.item));
 }
 
 function findActivePhase(progress: readonly PhaseProgress[]): PhaseId {
@@ -336,20 +368,16 @@ export function buildDailyQueue(
 ): DailyQueue {
   const phaseProgress = computePhaseProgress(items, states, mode, config.phaseUnlockThreshold ?? 0.85);
   const unlockedSet = new Set(phaseProgress.filter((p) => p.unlocked).map((p) => p.phase));
-  const { introducedToday, completedReviewsToday } = countTodayUsage(states, mode, now);
+  const { introducedToday, reviewSlotsUsed, completedToday, retries } = countTodayUsage(states, mode, now);
   const remainingNewToday = Math.max(0, (config.dailyNewLimit ?? 8) - introducedToday);
-  const remainingReviewsToday = Math.max(0, (config.dailyReviewLimit ?? 25) - completedReviewsToday);
-  const nowMs = now.getTime();
-
-  const dueCandidates = items
-    .map((item) => ({ item, st: states.get(cardKey(item.id, mode)) }))
-    .filter(({ st }) => st !== undefined && !st.knownSkipped && Date.parse(st.dueAt) <= nowMs)
-    .sort((a, b) => Date.parse(a.st!.dueAt) - Date.parse(b.st!.dueAt) || compareItems(a.item, b.item))
-    .map(({ item }) => item);
+  const remainingReviewsToday = Math.max(0, (config.dailyReviewLimit ?? 25) - reviewSlotsUsed);
+  const dueCandidates = dueItems(items, states, mode, retries, now);
   const newCandidates = items
     .filter((item) => unlockedSet.has(item.phase) && !states.has(cardKey(item.id, mode)))
     .sort(compareItems);
-  const dueReviews = dueCandidates.slice(0, remainingReviewsToday);
+  // An unfinished card already occupies its original new or review slot.
+  const slots = remainingReviewsToday + dueCandidates.filter(c => c.retry).length;
+  const dueReviews = dueCandidates.slice(0, slots).map(c => c.item);
   const newItems = interleaveStories(newCandidates, phaseProgress).slice(0, remainingNewToday);
   return {
     activePhase: findActivePhase(phaseProgress),
@@ -359,6 +387,7 @@ export function buildDailyQueue(
     newItems,
     queue: [...dueReviews, ...newItems],
     totalDueCount: dueCandidates.length,
+    completedToday,
     remainingNewToday,
     remainingReviewsToday,
   };

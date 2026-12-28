@@ -40,6 +40,7 @@ export {
   cardKey,
   createInitialCardState,
   scheduleCard,
+  reviewIntervalHours,
   replayEvents,
   computePhaseProgress,
   buildDailyQueue,
