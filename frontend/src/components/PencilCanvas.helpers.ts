@@ -5,8 +5,10 @@ import {
   type CharacterStrokes,
   type InkPoint,
   type Point2D,
+  type PriorStrokePair,
 } from '../engine';
 import type { ThemePalette } from '../theme/tokens';
+import type { AcceptedStroke } from './PencilCanvas.types';
 
 export function normalizeInkPoint(
   x: number,
@@ -61,8 +63,19 @@ export function polylineToPixelSvgPath(points: Point2D[], size: number): string 
   return parts.join(' ');
 }
 
+export function buildPriorStrokePairs(
+  acceptedStrokes: readonly AcceptedStroke[],
+  expectedPaths: readonly string[],
+): PriorStrokePair[] {
+  return acceptedStrokes.flatMap((stroke, idx) => {
+    const expectedPath = expectedPaths[idx];
+    return expectedPath ? [{ drawn: stroke.points, expectedPath }] : [];
+  });
+}
+
 export function formatRejectionMessage(reason: string, hint?: string): string {
-  if (hint && hint.trim().length > 0) return hint;
+  const trimmedHint = hint?.trim();
+  if (trimmedHint) return trimmedHint;
   switch (reason) {
     case 'too_short':
       return 'Stroke too short';

@@ -25,6 +25,7 @@ import { useReducedMotion } from '../hooks/useReducedMotion';
 import { cardShadowStyle, FONTS, type ThemePalette } from '../theme/tokens';
 import {
   buildPixelBrushSvgPath,
+  buildPriorStrokePairs,
   extractNormalizedPolylines,
   formatRejectionMessage,
   formatStrokeCounter,
@@ -187,10 +188,10 @@ function CanvasFooter({
         {demonstrating ? `Demo · Stroke ${currentStrokeIdx + 1} / ${totalStrokes}`
           : formatStrokeCounter(currentStrokeIdx, totalStrokes, isComplete)}
       </Text>
-      <View accessibilityLiveRegion="polite" {...WEB_STATUS_PROPS}>
+      <View style={styles.feedbackSlot} accessibilityLiveRegion="polite" {...WEB_STATUS_PROPS}>
         {feedback ? (
           <View style={[styles.pill, { backgroundColor: pillBg, borderColor: pillColor }]}>
-            <View {...DECORATIVE_PROPS}>
+            <View style={styles.pillIcon} {...DECORATIVE_PROPS}>
               {isError ? (
                 <AlertCircle size={13} color={pillColor} strokeWidth={1.75} />
               ) : (
@@ -294,7 +295,8 @@ function PencilCanvasInner({
       const expectedPath = strokes?.paths[currentStrokeIdx];
       if (!expectedPath || pts.length < 2) return;
 
-      const res = evaluateStroke(pts, expectedPath, strokes?.viewBox ?? 109);
+      const priorStrokes = buildPriorStrokePairs(acceptedStrokes, strokes?.paths ?? []);
+      const res = evaluateStroke(pts, expectedPath, strokes?.viewBox ?? 109, { priorStrokes });
       const svgPath = buildPixelBrushSvgPath(pts, size);
 
       if (res.accepted) {
@@ -319,6 +321,7 @@ function PencilCanvasInner({
       onStrokeRejected?.(msg, nextMisses);
     },
     [
+      acceptedStrokes,
       consecutiveMisses,
       currentStrokeIdx,
       disabled,
@@ -345,7 +348,7 @@ function PencilCanvasInner({
   const half = size / 2;
 
   return (
-    <View style={styles.wrapper}>
+    <View style={[styles.wrapper, { width: size + 3 }]}>
       <Animated.View
         style={[
           styles.frame,
@@ -436,6 +439,7 @@ export function PencilCanvas(props: PencilCanvasProps): React.JSX.Element {
 const styles = StyleSheet.create({
   wrapper: {
     alignItems: 'center',
+    maxWidth: '100%',
     gap: 10,
   },
   frame: {
@@ -445,28 +449,40 @@ const styles = StyleSheet.create({
   footerRow: {
     width: '100%',
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    columnGap: 8,
+    rowGap: 6,
     minHeight: 28,
     paddingHorizontal: 4,
   },
   counter: {
+    flexShrink: 0,
     fontFamily: FONTS.sansMedium,
     fontSize: 13,
     lineHeight: 18,
     fontVariant: ['tabular-nums'],
   },
+  feedbackSlot: {
+    flexShrink: 1,
+    maxWidth: '100%',
+  },
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
+    maxWidth: '100%',
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 999,
+    borderRadius: 14,
     borderWidth: 1,
   },
+  pillIcon: {
+    flexShrink: 0,
+  },
   pillText: {
+    flexShrink: 1,
     fontFamily: FONTS.sansMedium,
     fontSize: 12,
     lineHeight: 16,
