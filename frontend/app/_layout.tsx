@@ -26,6 +26,7 @@ const ROUTE_TITLES: Record<string, string> = {
   extra: 'Story quiz — Japun',
   words: 'Words — Japun',
   write: 'Write — Japun',
+  unlimited: 'Unlimited writing — Japun',
   library: 'Library — Japun',
   settings: 'Settings — Japun',
 };

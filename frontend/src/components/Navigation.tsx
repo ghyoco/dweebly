@@ -41,7 +41,7 @@ function PageLink({ page, current, mobile }: {
 }) {
   const { palette } = useApp();
   const router = useRouter();
-  const active = current === page.route;
+  const active = current === page.route || (current === 'unlimited' && page.route === 'write');
   const color = mobile ? (active ? palette.primary : palette.inkMuted) : sky.white;
   return (
     <ShinkaiPressable

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { ArrowRight, Sparkles } from 'lucide-react-native';
+import { ArrowRight, Infinity as Unlimited, Sparkles } from 'lucide-react-native';
 import { useApp } from '../state/AppContext';
 import { cardShadowStyle, FONTS } from '../theme/tokens';
 import { scenes } from './Scenery';
@@ -13,6 +13,13 @@ function NextSteps({ words }: { words: boolean }) {
   const router = useRouter();
   return (
     <View style={styles.actions}>
+      {!words && (
+        <ShinkaiPressable onPress={() => router.navigate('/unlimited')}
+          style={[styles.action, { backgroundColor: palette.primarySoft }]}>
+          <Unlimited size={20} color={palette.primary} />
+          <Text style={[styles.label, { color: palette.primary }]}>Unlimited writing</Text>
+        </ShinkaiPressable>
+      )}
       <ShinkaiPressable onPress={() => router.navigate('/extra')}
         style={[styles.action, { backgroundColor: palette.primary }]}>
         <Sparkles size={18} color={palette.primaryInk} />

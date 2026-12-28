@@ -16,6 +16,7 @@ import {
   ArrowRight,
   Check,
   Eye,
+  Infinity as Unlimited,
   PenTool,
   Play,
   RotateCcw,
@@ -519,6 +520,7 @@ function PromptHeaderBlock({
   compact: boolean;
   onBackToQueue: () => void;
 }): React.JSX.Element {
+  const router = useRouter();
   return (
     <View style={compact ? styles.promptBlockCompact : styles.promptBlock}>
       <View style={styles.metaRow}>
@@ -532,8 +534,15 @@ function PromptHeaderBlock({
             {isFreePractice ? 'Free practice' : PHASE_META[item.phase].label}
           </Text>
         </View>
-        {!isFreePractice ? (
+        {!isFreePractice && (
           <Text style={[styles.queueText, { color: palette.inkMuted }]}>{remaining} left</Text>
+        )}
+        {!isFreePractice ? (
+          <ShinkaiPressable onPress={() => router.navigate('/unlimited')}
+            accessibilityLabel="Unlimited writing" style={styles.unlimited}>
+            <Unlimited size={16} color={palette.primary} />
+            <Text style={[styles.backLink, { color: palette.primary }]}>Unlimited</Text>
+          </ShinkaiPressable>
         ) : (
           <ShinkaiPressable
             onPress={onBackToQueue}
@@ -986,10 +995,12 @@ const styles = StyleSheet.create({
   },
   metaRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
   },
+  unlimited: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 40, marginLeft: 'auto' },
   phaseTag: {
     paddingHorizontal: 10,
     paddingVertical: 3,

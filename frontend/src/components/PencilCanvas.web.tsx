@@ -177,6 +177,7 @@ function CanvasFooter({
 
 function PencilCanvasInner({
   char,
+  accessibilityLabel,
   strokes,
   palette,
   pencilOnly,
@@ -420,7 +421,7 @@ function PencilCanvasInner({
       >
         {React.createElement('canvas', {
           ref: canvasRef,
-          'aria-label': `Writing canvas for ${char}`,
+          'aria-label': accessibilityLabel ?? `Writing canvas for ${char}`,
           onPointerDown: handlePointerDown,
           onPointerMove: handlePointerMove,
           onPointerUp: handlePointerUp,

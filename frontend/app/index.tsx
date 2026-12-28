@@ -3,7 +3,7 @@ import { Image, Platform, ScrollView, StyleSheet, Text, View, useWindowDimension
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ArrowRight, BookOpen, Brush, Check, ChevronRight, Moon, Route, Sparkles, Sun,
+  ArrowRight, BookOpen, Brush, Check, ChevronRight, Infinity as Unlimited, Moon, Route, Sparkles, Sun,
 } from 'lucide-react-native';
 import { Fade, Panorama, scenes } from '../src/components/Scenery';
 import { TopBar, pageFrame, skyText } from '../src/components/Navigation';
@@ -222,6 +222,24 @@ function StoryCard() {
   );
 }
 
+function UnlimitedWritingCard() {
+  const { palette: p } = useApp();
+  const router = useRouter();
+  return (
+    <ShinkaiPressable onPress={() => router.navigate('/unlimited')}
+      style={[styles.row, styles.unlimited, cardShadowStyle(p), { backgroundColor: p.surface }]}>
+      <View style={[styles.symbol, { backgroundColor: p.primarySoft }]}>
+        <Unlimited size={24} color={p.primary} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={[styles.title, { color: p.ink }]}>Unlimited writing</Text>
+        <Text style={[styles.due, { color: p.inkMuted }]}>Write random words or fill in the blanks.</Text>
+      </View>
+      <ArrowRight size={21} color={p.primary} />
+    </ShinkaiPressable>
+  );
+}
+
 function SyncStatus() {
   const { palette, syncState, syncMessage, syncNow } = useApp();
   const router = useRouter();
@@ -250,6 +268,7 @@ export default function TodayScreen() {
           <LearningPath />
           <StoryCard />
         </View>
+        <UnlimitedWritingCard />
         <SyncStatus />
       </View>
     </ScrollView>
@@ -308,4 +327,5 @@ const styles = StyleSheet.create({
   storySmall: { fontSize: 21, lineHeight: 28 },
   storyCopy: { ...skyText, fontFamily: FONTS.sansBold, fontSize: 15, lineHeight: 24 },
   status: { alignItems: 'center' },
+  unlimited: { padding: 18, borderRadius: 22, gap: 14 },
 });

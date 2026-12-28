@@ -13,6 +13,7 @@ export interface CanvasFeedback {
 
 export interface PencilCanvasProps {
   char: string;
+  accessibilityLabel?: string;
   strokes: CharacterStrokes | undefined;
   palette: ThemePalette;
   pencilOnly: boolean;
