@@ -70,22 +70,22 @@ interface StrokeMetrics {
 const DEFAULT_OPTIONS: ResolvedMatchOptions = {
   canvasSize: 1,
   minLength: 0.02,
-  minLengthRatio: 0.6,
-  maxLengthRatio: 1.75,
+  minLengthRatio: 0.5,
+  maxLengthRatio: 1.9,
   sampleCount: 32,
-  minDirectionCosine: 0.45,
-  minSegmentDirectionCosine: 0.2,
-  maxAnchorDistance: 0.16,
-  maxEndpointDistance: 0.22,
-  maxCentroidDistance: 0.15,
-  maxChamferDistance: 0.11,
-  maxFrechetDistance: 0.19,
-  minBendRatio: 0.4,
+  minDirectionCosine: 0.3,
+  minSegmentDirectionCosine: 0.15,
+  maxAnchorDistance: 0.24,
+  maxEndpointDistance: 0.32,
+  maxCentroidDistance: 0.2,
+  maxChamferDistance: 0.165,
+  maxFrechetDistance: 0.3,
+  minBendRatio: 0.28,
 };
 
 const SHORT_STROKE_LEN = 0.16;
-const SHORT_STROKE_MIN_RATIO = 0.42;
-const LENGTH_JITTER_MARGIN = 0.32;
+const SHORT_STROKE_MIN_RATIO = 0.38;
+const LENGTH_JITTER_MARGIN = 0.4;
 const MIN_BEND_CHORD = 0.15;
 const MIN_BEND_DEPTH = 0.1;
 const MIN_BEND_ASPECT = 0.2;
@@ -291,29 +291,26 @@ export function evaluateStroke(
   const expected = parseSvgPath(expectedPath, viewBox, opts.sampleCount);
   const normalized = drawn.map((p) => ({ x: p.x / opts.canvasSize, y: p.y / opts.canvasSize }));
   const minRatio = expected.length < SHORT_STROKE_LEN ? Math.min(opts.minLengthRatio, SHORT_STROKE_MIN_RATIO) : opts.minLengthRatio;
-  const effectiveMinLen = Math.max(opts.minLength, expected.length * minRatio);
   const drawnLength = polylineLength(normalized);
 
-  if (normalized.length < 2 || drawnLength < effectiveMinLen) {
+  if (normalized.length < 2 || drawnLength < Math.max(opts.minLength, expected.length * minRatio)) {
     return { accepted: false, score: 0, reason: 'too_short', hint: 'Stroke too short — draw the full stroke.' };
   }
   const resampled = resamplePolyline(normalized, opts.sampleCount);
-  const dir = checkDirection(resampled, expected.points, expected.length, opts);
-  return classifyStroke(
-    {
-      dirOk: dir.ok,
-      tangentCos: dir.tangentCos,
-      startDist: distance2D(resampled[0], expected.start),
-      endDist: distance2D(resampled[resampled.length - 1], expected.end),
-      centerDist: distance2D(centroid(resampled), centroid(expected.points)),
-      chamfer: symmetricChamfer(resampled, expected.points),
-      frechet: discreteFrechet(resampled, expected.points),
-      drawnLength,
-      expectedLength: expected.length,
-      bendOk: preservesBend(resampled, expected.points, opts.minBendRatio),
-    },
-    opts,
-  );
+  const { ok: dirOk, tangentCos } = checkDirection(resampled, expected.points, expected.length, opts);
+  const metrics: StrokeMetrics = {
+    dirOk,
+    tangentCos,
+    startDist: distance2D(resampled[0], expected.start),
+    endDist: distance2D(resampled[resampled.length - 1], expected.end),
+    centerDist: distance2D(centroid(resampled), centroid(expected.points)),
+    chamfer: symmetricChamfer(resampled, expected.points),
+    frechet: discreteFrechet(resampled, expected.points),
+    drawnLength,
+    expectedLength: expected.length,
+    bendOk: preservesBend(resampled, expected.points, opts.minBendRatio),
+  };
+  return classifyStroke(metrics, opts);
 }
 
 export function shouldShowProgressiveHint(consecutiveMisses: number): boolean {
