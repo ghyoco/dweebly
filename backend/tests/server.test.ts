@@ -209,4 +209,67 @@ describe('Ubuntu sync server', () => {
       rmSync(audioDir, { recursive: true, force: true });
     }
   });
+
+  it('transcribes Japanese speech via /stt and gates silence immediately', async () => {
+    const audioDir = mkdtempSync(path.join(tmpdir(), 'japun-stt-test-'));
+    try {
+      const { baseUrl } = await startTestServer('', undefined, audioDir);
+      const statusRes = await fetch(`${baseUrl}/stt/status`);
+      assert.equal(statusRes.status, 200);
+      const status = (await statusRes.json()) as { available: boolean };
+      assert.equal(status.available, true);
+
+      const emptyRes = await fetch(`${baseUrl}/stt`, { method: 'POST', body: Buffer.alloc(10) });
+      assert.equal(emptyRes.status, 400);
+
+      // Build a 1-second silent 16kHz mono PCM WAV and verify instant silence gating
+      const silenceSamples = 16000;
+      const silenceWav = Buffer.alloc(44 + silenceSamples * 2);
+      silenceWav.write('RIFF', 0);
+      silenceWav.writeUInt32LE(36 + silenceSamples * 2, 4);
+      silenceWav.write('WAVEfmt ', 8);
+      silenceWav.writeUInt32LE(16, 16);
+      silenceWav.writeUInt16LE(1, 20);
+      silenceWav.writeUInt16LE(1, 22);
+      silenceWav.writeUInt32LE(16000, 24);
+      silenceWav.writeUInt32LE(32000, 28);
+      silenceWav.writeUInt16LE(2, 32);
+      silenceWav.writeUInt16LE(16, 34);
+      silenceWav.write('data', 36);
+      silenceWav.writeUInt32LE(silenceSamples * 2, 40);
+
+      const silentRes = await fetch(`${baseUrl}/stt?mode=kana`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'audio/wav' },
+        body: silenceWav,
+      });
+      assert.equal(silentRes.status, 200);
+      assert.deepEqual(await silentRes.json(), { text: '', alternatives: [], noSpeech: true });
+
+      // Round-trip real Japanese TTS audio (word + single kana) through /stt
+      const wordAudio = Buffer.from(await (await fetch(`${baseUrl}/audio?text=${encodeURIComponent('がっこう')}`)).arrayBuffer());
+      const wordRes = await fetch(`${baseUrl}/stt?mode=word`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'audio/mpeg' },
+        body: wordAudio,
+      });
+      assert.equal(wordRes.status, 200);
+      const wordJson = (await wordRes.json()) as { text: string; alternatives: string[]; noSpeech: boolean };
+      assert.equal(wordJson.noSpeech, false);
+      assert.ok(wordJson.alternatives.some((t) => /学校|がっこう/.test(t)), `Unexpected: ${JSON.stringify(wordJson)}`);
+
+      const kanaAudio = Buffer.from(await (await fetch(`${baseUrl}/audio?text=${encodeURIComponent('あ')}`)).arrayBuffer());
+      const kanaRes = await fetch(`${baseUrl}/stt?mode=kana`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'audio/mpeg' },
+        body: kanaAudio,
+      });
+      assert.equal(kanaRes.status, 200);
+      const kanaJson = (await kanaRes.json()) as { text: string; alternatives: string[]; noSpeech: boolean };
+      assert.equal(kanaJson.noSpeech, false);
+      assert.ok(kanaJson.alternatives.some((t) => /^あ[。、]?$/.test(t)), `Unexpected: ${JSON.stringify(kanaJson)}`);
+    } finally {
+      rmSync(audioDir, { recursive: true, force: true });
+    }
+  });
 });

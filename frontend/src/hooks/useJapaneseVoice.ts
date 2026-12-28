@@ -1,39 +1,25 @@
 import { useCallback, useRef, useState } from 'react';
-import { Platform } from 'react-native';
+import { AppState } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { stopSpeech } from '../audio/speech';
+import { startRecognition, voiceUnavailable, type VoiceMode } from '../audio/recognition';
 
-interface Recognizer {
-  lang: string;
-  continuous: boolean;
-  interimResults: boolean;
-  onresult: (event: { results: SpeechRecognitionResultList }) => void;
-  onerror: (event: { error: string }) => void;
-  onend: () => void;
-  start(): void;
-  abort(): void;
-}
+export type VoiceStatus = 'idle' | 'starting' | 'listening' | 'processing';
 
-type VoiceWindow = Window & {
-  SpeechRecognition?: new () => Recognizer;
-  webkitSpeechRecognition?: new () => Recognizer;
-};
-
-function browserVoice() {
-  if (Platform.OS !== 'web' || typeof window === 'undefined' || !window.isSecureContext) return;
-  const browser = window as VoiceWindow;
-  return browser.SpeechRecognition ?? browser.webkitSpeechRecognition;
-}
-
-function voiceError(code: string) {
+export function voiceError(code: string) {
   switch (code) {
     case 'not-allowed':
     case 'service-not-allowed':
-      return 'Microphone access is blocked. Allow it in your browser or type your answer.';
+      return 'Allow microphone and speech access in settings, or type your answer.';
     case 'audio-capture':
       return 'No microphone available. Type your answer instead.';
+    case 'silent-mic':
+      return 'Microphone isn’t picking up sound. Check your input device or mute switch.';
+    case 'no-match':
+      return 'Heard sound, but couldn’t match a Japanese word. Try again or type your answer.';
     case 'network':
       return 'Speech recognition needs a connection. Try again or type your answer.';
+    case 'speech-timeout':
     case 'no-speech':
       return 'No speech detected. Try again or type your answer.';
     default:
@@ -41,70 +27,82 @@ function voiceError(code: string) {
   }
 }
 
-function capture(mic: Recognizer, complete: (text: string, error: string) => void) {
-  let active = true;
-  const cancel = () => {
-    if (!active) return;
-    active = false;
-    clearTimeout(timer);
-    document.removeEventListener('visibilitychange', onVisibility);
-    mic.abort();
-  };
-  const finish = (text = '', error = 'no-speech') => {
-    if (!active) return;
-    cancel();
-    complete(text, error);
-  };
-  const onVisibility = () => { if (document.hidden) finish('', 'aborted'); };
-  const timer = setTimeout(() => finish(), 15000);
-  document.addEventListener('visibilitychange', onVisibility);
-  mic.lang = 'ja-JP';
-  mic.continuous = false;
-  mic.interimResults = false;
-  mic.onresult = ({ results }) => finish(results[0]?.[0]?.transcript.trim());
-  mic.onerror = ({ error }) => finish('', error);
-  mic.onend = () => finish();
-  return cancel;
-}
-
 function useCaptureCleanup() {
-  const cancelRef = useRef<(() => void) | null>(null);
-  const [listening, setListening] = useState(false);
+  const activeRef = useRef<{ abort: AbortController; stop: AbortController } | null>(null);
+  const [status, setStatus] = useState<VoiceStatus>('idle');
+  const [level, setLevel] = useState(0);
+  const [interim, setInterim] = useState('');
   const cancel = useCallback(() => {
-    cancelRef.current?.();
-    cancelRef.current = null;
-    setListening(false);
+    activeRef.current?.abort.abort();
+    activeRef.current = null;
+    setStatus('idle');
+    setLevel(0);
+    setInterim('');
   }, []);
-  useFocusEffect(useCallback(() => () => {
-    cancel();
-    stopSpeech();
+  const stop = useCallback(() => {
+    activeRef.current?.stop.abort();
+  }, []);
+  useFocusEffect(useCallback(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'background') cancel();
+    });
+    return () => {
+      subscription.remove();
+      cancel();
+      stopSpeech();
+    };
   }, [cancel]));
-  return { cancelRef, listening, setListening, cancel };
+  return { activeRef, status, setStatus, level, setLevel, interim, setInterim, cancel, stop };
 }
 
-export function useJapaneseVoice(onTranscript: (transcript: string) => void) {
-  const { cancelRef, listening, setListening, cancel } = useCaptureCleanup();
+export function useJapaneseVoice(onTranscripts: (transcripts: string[]) => void, mode: VoiceMode = 'word') {
+  const { activeRef, status, setStatus, level, setLevel, interim, setInterim, cancel, stop } = useCaptureCleanup();
   const [error, setError] = useState('');
-  const Voice = browserVoice();
 
   function start() {
-    if (!Voice || cancelRef.current) return;
+    if (activeRef.current) return;
     stopSpeech();
     setError('');
-    try {
-      const mic = new Voice();
-      cancelRef.current = capture(mic, (text, code) => {
-        cancel();
-        if (text) onTranscript(text);
-        else if (code !== 'aborted') setError(voiceError(code));
-      });
-      setListening(true);
-      mic.start();
-    } catch {
+    setInterim('');
+    setLevel(0);
+    setStatus('starting');
+    const abortController = new AbortController();
+    const stopController = new AbortController();
+    activeRef.current = { abort: abortController, stop: stopController };
+    const { signal } = abortController;
+    const finish = (transcripts: string[] = [], code = 'no-speech') => {
+      if (signal.aborted) return;
       cancel();
-      setError(voiceError('unavailable'));
-    }
+      if (transcripts.length > 0) onTranscripts(transcripts);
+      else if (code !== 'aborted') setError(voiceError(code));
+    };
+    const ready = () => { if (!signal.aborted) setStatus('listening'); };
+    const onLevel = (v: number) => { if (!signal.aborted) setLevel(v); };
+    const onInterim = (text: string) => { if (!signal.aborted) setInterim(text); };
+    const onProcessing = () => { if (!signal.aborted) { setLevel(0); setStatus('processing'); } };
+    const timer = setTimeout(() => finish(), 20000);
+    signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+    startRecognition({
+      signal,
+      stopSignal: stopController.signal,
+      mode,
+      ready,
+      onLevel,
+      onInterim,
+      onProcessing,
+      finish,
+    }).catch(() => finish([], 'unavailable'));
   }
 
-  return { supported: !!Voice, listening, start, cancel, error, clearError: () => setError('') };
+  return {
+    unavailable: voiceUnavailable(),
+    status,
+    level,
+    interim,
+    start,
+    stop,
+    cancel,
+    error,
+    clearError: () => setError(''),
+  };
 }

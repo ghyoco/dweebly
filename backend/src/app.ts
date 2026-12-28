@@ -10,6 +10,7 @@ import {
   readDatasetStats,
 } from './db.ts';
 import { tryServeStaticWeb } from './staticWeb.ts';
+import { createSttService, handleSttStatus, handleSttTranscribe, type SttService } from './sttAudio.ts';
 import { handleTtsAudio } from './ttsAudio.ts';
 import { parsePushPayload, parseSinceSeq } from './validation.ts';
 
@@ -20,6 +21,7 @@ export interface SyncServerConfig {
   syncApiToken?: string;
   webDistDir?: string;
   audioCacheDir?: string;
+  sttPythonBin?: string;
 }
 
 export interface SyncServerHandle {
@@ -129,6 +131,7 @@ async function dispatchRoute(
   url: URL,
   db: DatabaseSync,
   config: SyncServerConfig,
+  stt: SttService,
 ): Promise<void> {
   if (req.method === 'GET' && url.pathname === '/health') {
     return handleHealth(res, db, config);
@@ -145,6 +148,12 @@ async function dispatchRoute(
   if (req.method === 'GET' && url.pathname === '/audio') {
     return handleTtsAudio(req, res, url, config.audioCacheDir);
   }
+  if (req.method === 'GET' && url.pathname === '/stt/status') {
+    return handleSttStatus(res, stt);
+  }
+  if (req.method === 'POST' && url.pathname === '/stt') {
+    return handleSttTranscribe(req, res, url, stt);
+  }
   if (req.method === 'GET' && tryServeStaticWeb(url.pathname, res, config.webDistDir)) {
     return;
   }
@@ -156,6 +165,7 @@ async function routeRequest(
   res: ServerResponse,
   db: DatabaseSync,
   config: SyncServerConfig,
+  stt: SttService,
 ): Promise<void> {
   applyCorsHeaders(res);
   if (req.method === 'OPTIONS') {
@@ -169,19 +179,21 @@ async function routeRequest(
     sendJson(res, 401, { error: 'Unauthorized' });
     return;
   }
-  await dispatchRoute(req, res, url, db, config);
+  await dispatchRoute(req, res, url, db, config, stt);
 }
 
 export function createSyncServer(config: SyncServerConfig): SyncServerHandle {
   const db = openSyncDb(config.syncDbPath);
+  const stt = createSttService(config.sttPythonBin);
   const server = createServer((req, res) => {
-    void routeRequest(req, res, db, config).catch((err: unknown) => {
+    void routeRequest(req, res, db, config, stt).catch((err: unknown) => {
       const status = (err as { statusCode?: number }).statusCode ?? 500;
       const message = err instanceof Error ? err.message : 'Internal server error';
       if (!res.headersSent) sendJson(res, status, { error: message });
     });
   });
   const close = async (): Promise<void> => {
+    stt.close();
     await new Promise<void>((resolve, reject) => {
       server.close((err) => (err ? reject(err) : resolve()));
     });

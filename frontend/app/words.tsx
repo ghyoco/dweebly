@@ -364,6 +364,7 @@ export default function WordsScreen(): React.JSX.Element {
   const { palette, dataset, settings, wordsQueue, todayStats, cardStates, recordReview } = useApp();
 
   const [quizMode, setQuizMode] = useState(settings.quizModeDefault);
+  const [typing, setTyping] = useState(false);
   const [showRomaji, setShowRomaji] = useState(true);
   const [reading, setReading] = useState<{ itemId: string; feedback: string | null } | null>(null);
   const [choiceState, setChoiceState] = useState<{ itemId: string; choiceId: string } | null>(null);
@@ -504,6 +505,8 @@ export default function WordsScreen(): React.JSX.Element {
               <ReadingCheck
                 key={currentItem.id}
                 item={currentItem}
+                typing={typing}
+                onChangeTyping={setTyping}
                 listen={() => speakSafe(currentItem.reading)}
                 finish={feedback => setReading({ itemId: currentItem.id, feedback })}
               />

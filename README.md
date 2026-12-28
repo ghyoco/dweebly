@@ -15,9 +15,11 @@ The 100 new story words also appear in the daily queue, interleaved with core ca
 
 ### Reading practice
 
-In Words, use **Listen** to hear the model reading, then **Speak** to repeat it in Japanese. Voice input appears on compatible browsers over HTTPS or localhost. The browser may send audio to its recognition service. Japun checks the returned transcript against the word and its reading. A match does not measure pitch accent or individual sounds.
+Daily Words starts in speaking mode unless you have Quiz enabled. Tap **Speak** to read the word aloud in Japanese. **Listen** plays the model reading. Japun checks the transcript against the word and its reading. A match does not measure pitch accent or individual sounds. Your device may process audio online.
 
-Typed checks work offline and on native devices. Use romaji for kana prompts and either kana or romaji for kanji prompts. After a miss, retry or choose **Study the answer**. Only rating the card updates the review schedule.
+The in-app microphone works in native builds with speech recognition and in compatible browsers over HTTPS or localhost. On a plain HTTP LAN address, in Expo Go, or in a browser without speech recognition, **Speak** opens a dictation field. Use the mic on your Japanese keyboard, then tap **Check**. Native builds made before this feature need a rebuild to include the microphone and speech permissions.
+
+Choose **Can’t speak right now** to type for the rest of the session. **Speak instead** switches back. Typed checks work offline. Use romaji for kana prompts and either kana or romaji for kanji prompts. After a miss, retry or choose **Study the answer**. Only rating the card updates the review schedule.
 
 ### Writing and review timing
 

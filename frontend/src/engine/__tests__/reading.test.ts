@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { matchesSpokenReading, matchesTypedReading, needsRomaji } from '../reading';
+import { matchesAnySpokenReading, matchesSpokenReading, matchesTypedReading, needsRomaji } from '../reading';
 import type { LearningItem } from '../types';
 
 const path = new URL('../../../assets/data/japun-web.json', import.meta.url);
@@ -38,10 +38,17 @@ describe('Reading practice', () => {
     assert.ok(matchesSpokenReading(card('学校'), ' ガッコウ。'));
     assert.ok(matchesSpokenReading(card('四'), '４'));
     assert.ok(matchesSpokenReading(card('あ'), 'アー。'));
+    assert.ok(matchesSpokenReading(card('う'), 'うっ。'));
+    assert.ok(matchesSpokenReading(card('か'), 'かっ'));
+    assert.ok(matchesSpokenReading(card('え'), 'え？'));
     assert.ok(matchesSpokenReading(card('ヲ'), 'お'));
     assert.ok(matchesSpokenReading(card('づ'), 'ズ'));
     assert.ok(!matchesSpokenReading(card('四'), '5'));
+    assert.ok(!matchesSpokenReading(card('あ'), 'うっ'));
+    assert.ok(!matchesSpokenReading(card('学校'), 'がっ'));
     assert.ok(!matchesSpokenReading(card('あ'), 'あい'));
     assert.ok(!matchesSpokenReading(card('あ'), '。'));
+    assert.equal(matchesAnySpokenReading(card('き'), ['気', '木', 'き']), 'き');
+    assert.equal(matchesAnySpokenReading(card('あ'), ['い', 'う']), null);
   });
 });

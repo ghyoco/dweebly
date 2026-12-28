@@ -32,6 +32,7 @@ let activeUtterance: SpeechSynthesisUtterance | null = null;
 let webAudioEl: HTMLAudioElement | null = null;
 // Ignore pending audio fallbacks when the learner switches to the microphone.
 let playbackId = 0;
+let lastSpeechStopAt = 0;
 let cachedNativeVoiceId: string | null | undefined;
 
 function scoreJapaneseVoice(name: string, lang: string, localService?: boolean): number {
@@ -176,21 +177,31 @@ async function speakWebAudio(text: string): Promise<SpeechResult> {
 export function stopSpeech(): void {
   playbackId++;
   try {
+    const hadActive = activeUtterance !== null || (webAudioEl !== null && !webAudioEl.paused);
     activeUtterance = null;
     if (Platform.OS === 'web') {
       if (webAudioEl) {
         webAudioEl.pause();
-        webAudioEl.currentTime = 0;
+        // Release the media source so iOS Safari frees its playback audio session before mic capture.
+        webAudioEl.removeAttribute('src');
+        webAudioEl.load();
       }
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
       }
+      if (hadActive) lastSpeechStopAt = Date.now();
       return;
     }
+    lastSpeechStopAt = Date.now();
     void Speech.stop();
   } catch (err) {
     console.warn('[speech] stop failed:', err);
   }
+}
+
+export async function settleSpeechStop(waitMs = 150): Promise<void> {
+  const remaining = waitMs - (Date.now() - lastSpeechStopAt);
+  if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));
 }
 
 export async function speakJapanese(text: string, rate?: number): Promise<SpeechResult> {

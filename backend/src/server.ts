@@ -19,6 +19,7 @@ const handle = createSyncServer({
   syncApiToken: process.env.SYNC_API_TOKEN ?? '',
   webDistDir,
   audioCacheDir,
+  sttPythonBin: process.env.STT_PYTHON_BIN,
 });
 
 handle.server.listen(port, host, () => {

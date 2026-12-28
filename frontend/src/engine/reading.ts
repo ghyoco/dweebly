@@ -40,10 +40,17 @@ const spokenNumbers: Record<string, string> = {
 
 export function matchesSpokenReading(word: Word, value: string): boolean {
   let answer = normalize(value).replace(/[。、,.!?]+$/, '');
-  // Dictation often adds a length mark when a learner holds one isolated kana.
-  if (word.reading.length === 1 && needsRomaji(word)) answer = answer.replace(/ー+$/, '');
+  // Dictation/ASR often adds a length mark or glottal stop when a learner says one isolated kana.
+  if (word.reading.length === 1 && needsRomaji(word)) answer = answer.replace(/[ーっ]+$/, '');
   if (!answer) return false;
   if (answer === normalize(word.surface) || answer === spokenNumbers[word.surface]) return true;
   const phonetic = (s: string) => s.replace(/ぢ/g, 'じ').replace(/づ/g, 'ず').replace(/を/g, 'お');
   return phonetic(answer) === phonetic(normalize(word.reading)) || matchesRomaji(word, answer);
+}
+
+export function matchesAnySpokenReading(word: Word, values: readonly string[]): string | null {
+  for (const value of values) {
+    if (matchesSpokenReading(word, value)) return value;
+  }
+  return null;
 }
