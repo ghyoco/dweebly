@@ -20,7 +20,7 @@ export {
   slicePathByProgress,
 } from './svgPath';
 
-export type { StrokeMatchReason, StrokeMatchResult, MatchOptions } from './strokeMatcher';
+export type { StrokeMatchReason, StrokeMatchResult, PriorStrokePair, MatchOptions } from './strokeMatcher';
 export { evaluateStroke, shouldShowProgressiveHint } from './strokeMatcher';
 
 export type { BrushOptions } from './brushInk';

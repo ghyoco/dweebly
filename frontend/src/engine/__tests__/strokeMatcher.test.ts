@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { evaluateStroke, parseSvgPath, resamplePolyline, shouldShowProgressiveHint } from '../index';
-import type { CharacterStrokes, Point2D } from '../index';
+import type { CharacterStrokes, Point2D, PriorStrokePair } from '../index';
 
 interface DatasetFile {
   strokes: Record<string, CharacterStrokes>;
@@ -143,6 +143,66 @@ function signedPeakDeviation(points: readonly Point2D[]): { chord: number; peak:
   return { chord, peak, peakIdx };
 }
 
+function shiftPoints(points: readonly Point2D[], dx: number, dy: number): Point2D[] {
+  return points.map((p) => ({ x: p.x + dx, y: p.y + dy }));
+}
+
+function extendTailPortion(points: readonly Point2D[], startFrac: number, tailScale: number): Point2D[] {
+  const pivotIdx = Math.floor((points.length - 1) * startFrac);
+  const pivot = points[pivotIdx];
+  return points.map((p, i) =>
+    i <= pivotIdx
+      ? { x: p.x, y: p.y }
+      : { x: pivot.x + (p.x - pivot.x) * tailScale, y: pivot.y + (p.y - pivot.y) * tailScale },
+  );
+}
+
+function makePriorPairs(char: string, count: number, dx = 0, dy = 0): PriorStrokePair[] {
+  const entry = DATASET.strokes[char];
+  const vb = entry.viewBox ?? 109;
+  return entry.paths.slice(0, count).map((path) => ({
+    drawn: shiftPoints(parseSvgPath(path, vb, 32).points, dx, dy),
+    expectedPath: path,
+  }));
+}
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function transformCharacter(
+  paths: readonly string[],
+  vb: number,
+  cfg: { dx?: number; dy?: number; scale?: number; deg?: number; jitter?: number; wobble?: number; sparse?: number; seed?: number },
+): Point2D[][] {
+  const { dx = 0, dy = 0, scale = 1, deg = 0, jitter = 0, wobble = 0, sparse = 0, seed = 1 } = cfg;
+  const rand = mulberry32(seed);
+  const rad = (deg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  return paths.map((d) => {
+    const parsed = parseSvgPath(d, vb, 32);
+    const jx = (rand() * 2 - 1) * jitter;
+    const jy = (rand() * 2 - 1) * jitter;
+    const pts = parsed.points.map((p, i) => {
+      const rx = (p.x - 0.5) * scale;
+      const ry = (p.y - 0.5) * scale;
+      return {
+        x: 0.5 + rx * cos - ry * sin + dx + jx + Math.sin(i * 0.7) * wobble,
+        y: 0.5 + rx * sin + ry * cos + dy + jy + Math.cos(i * 0.5) * wobble,
+      };
+    });
+    return sparse > 0 ? resamplePolyline(pts, sparse) : pts;
+  });
+}
+
 describe('strokeMatcher', () => {
   it('accepts accurate and comfortable unguided handwriting across あ, さ, 日, 食', () => {
     for (const d of [KANJIVG_A_3, KANJIVG_SA_2, ...KANJIVG_NICHI, KANJIVG_SHOKU_STROKE1, KANJIVG_SHOKU_DOT]) {
@@ -209,7 +269,7 @@ describe('strokeMatcher', () => {
     }
 
     // Rounded human ┐ corners with mild shift pass across common box kanji
-    const cornerPaths: Array<[string, string]> = [
+    const cornerPaths: [string, string][] = [
       ['百#4', DATASET.strokes['百'].paths[3]],
       ['日#2', DATASET.strokes['日'].paths[1]],
       ['口#2', DATASET.strokes['口'].paths[1]],
@@ -298,7 +358,7 @@ describe('strokeMatcher', () => {
   });
 
   it('rejects Bug 2: horizontal-only, vertical-only, and stubbed partial strokes on ┐ corners', () => {
-    const cornerCases: Array<[string, string]> = [
+    const cornerCases: [string, string][] = [
       ['百#4', DATASET.strokes['百'].paths[3]],
       ['日#2', DATASET.strokes['日'].paths[1]],
       ['口#2', DATASET.strokes['口'].paths[1]],
@@ -529,6 +589,161 @@ describe('strokeMatcher', () => {
     assert.ok(cornersChecked > 500, `expected >500 corners checked, got ${cornersChecked}`);
     assert.ok(wobbleSparsePass / totalStrokes >= 0.995, `wobble+sparse pass rate too low: ${wobbleSparsePass}/${totalStrokes}`);
     assert.ok(bentSoftPass / bentChecked >= 0.99, `softer 45% bend pass rate too low: ${bentSoftPass}/${bentChecked}`);
+  });
+
+  it('accepts expressive longer hiragana sweeps and dakuten without a max-length ceiling', () => {
+    const tailCases: [string, number, number, number][] = [
+      ['あ', 2, 0.8, 1.8],
+      ['の', 0, 0.85, 1.8],
+      ['し', 0, 0.7, 1.8],
+      ['つ', 0, 0.78, 1.8],
+      ['ふ', 1, 0.7, 2.0],
+      ['む', 1, 0.8, 1.8],
+      ['れ', 1, 0.8, 1.8],
+      ['を', 2, 0.75, 1.8],
+      ['く', 0, 0.7, 2.0],
+    ];
+    for (const [ch, idx, startFrac, tailScale] of tailCases) {
+      const entry = DATASET.strokes[ch];
+      const vb = entry.viewBox ?? 109;
+      const path = entry.paths[idx];
+      const drawn = extendTailPortion(parseSvgPath(path, vb, 32).points, startFrac, tailScale);
+      const priors = makePriorPairs(ch, idx);
+      const res = evaluateStroke(drawn, path, vb, { priorStrokes: priors });
+      assert.equal(res.accepted, true, `expressive tail should pass on ${ch}#${idx + 1}: ${JSON.stringify(res)}`);
+    }
+
+    // 2.0x longer dakuten ticks should pass without hitting any max-length rule
+    for (const [ch, idx] of [
+      ['が', 3],
+      ['が', 4],
+      ['ば', 3],
+      ['だ', 4],
+    ] as const) {
+      const path = DATASET.strokes[ch].paths[idx];
+      const longer = scaleRotateAround(parseSvgPath(path, 109, 32).points, 2.0, 0);
+      const res = evaluateStroke(longer, path, 109, { priorStrokes: makePriorPairs(ch, idx) });
+      assert.equal(res.accepted, true, `2x dakuten tick should pass on ${ch}#${idx + 1}: ${JSON.stringify(res)}`);
+    }
+  });
+
+  it('rejects Bug 4: hiragana and kanji inter-stroke relative position mistakes with priorStrokes', () => {
+    const expectRelReject = (label: string, drawn: readonly Point2D[], expectedPath: string, priors: readonly PriorStrokePair[]) => {
+      const res = evaluateStroke(drawn, expectedPath, 109, { priorStrokes: priors });
+      assert.equal(res.accepted, false, `${label} should fail`);
+      assert.equal(res.reason, 'wrong_position', `${label} should be wrong_position, got ${JSON.stringify(res)}`);
+      assert.equal(res.hint, 'Check position relative to earlier strokes.');
+    };
+
+    // い#2 on top of or left of い#1 (unshifted and coherently shifted)
+    const iPaths = DATASET.strokes['い'].paths;
+    const i2 = parseSvgPath(iPaths[1], 109, 32).points;
+    expectRelReject('い#2 on top of い#1', shiftPoints(i2, -0.53, 0.07), iPaths[1], makePriorPairs('い', 1));
+    expectRelReject('い#2 left of い#1', shiftPoints(i2, -0.7, 0), iPaths[1], makePriorPairs('い', 1));
+    expectRelReject(
+      'い#2 on top of shifted い#1',
+      shiftPoints(i2, -0.53 + 0.1, 0.07 - 0.08),
+      iPaths[1],
+      makePriorPairs('い', 1, 0.1, -0.08),
+    );
+
+    // こ#2 on top of, above, or too far below こ#1
+    const koPaths = DATASET.strokes['こ'].paths;
+    const ko2 = parseSvgPath(koPaths[1], 109, 32).points;
+    expectRelReject('こ#2 on top of こ#1', shiftPoints(ko2, 0.05, -0.49), koPaths[1], makePriorPairs('こ', 1));
+    expectRelReject('こ#2 above こ#1', shiftPoints(ko2, 0, -0.65), koPaths[1], makePriorPairs('こ', 1));
+    expectRelReject('こ#2 too far below こ#1', shiftPoints(ko2, 0, 0.25), koPaths[1], makePriorPairs('こ', 1));
+
+    // に, た, は right-side strokes drawn on left or overlapping
+    const niPaths = DATASET.strokes['に'].paths;
+    expectRelReject('に#2 overlapping に#1', shiftPoints(parseSvgPath(niPaths[1], 109, 32).points, -0.46, 0.25), niPaths[1], makePriorPairs('に', 1));
+    expectRelReject('に#3 left of に#1', shiftPoints(parseSvgPath(niPaths[2], 109, 32).points, -0.55, 0), niPaths[2], makePriorPairs('に', 2));
+
+    const taPaths = DATASET.strokes['た'].paths;
+    expectRelReject('た#3 overlapping た#2', shiftPoints(parseSvgPath(taPaths[2], 109, 32).points, -0.37, 0), taPaths[2], makePriorPairs('た', 2));
+    expectRelReject('た#4 on top of た#3', shiftPoints(parseSvgPath(taPaths[3], 109, 32).points, 0, -0.33), taPaths[3], makePriorPairs('た', 3));
+
+    const haPaths = DATASET.strokes['は'].paths;
+    expectRelReject('は#2 overlapping は#1', shiftPoints(parseSvgPath(haPaths[1], 109, 32).points, -0.42, 0.18), haPaths[1], makePriorPairs('は', 1));
+    expectRelReject('は#3 left of は#1', shiftPoints(parseSvgPath(haPaths[2], 109, 32).points, -0.55, 0), haPaths[2], makePriorPairs('は', 2));
+
+    // が dakuten & ぱ handakuten drawn far away or on the left side
+    const gaPaths = DATASET.strokes['が'].paths;
+    expectRelReject('が#4 dakuten on left', shiftPoints(parseSvgPath(gaPaths[3], 109, 32).points, -0.6, 0), gaPaths[3], makePriorPairs('が', 3));
+    expectRelReject('が#4 dakuten far away', shiftPoints(parseSvgPath(gaPaths[3], 109, 32).points, 0.25, -0.15), gaPaths[3], makePriorPairs('が', 3));
+    const paPaths = DATASET.strokes['ぱ'].paths;
+    expectRelReject('ぱ#4 handakuten on left', shiftPoints(parseSvgPath(paPaths[3], 109, 32).points, -0.65, 0), paPaths[3], makePriorPairs('ぱ', 3));
+    expectRelReject('ぱ#4 handakuten far away', shiftPoints(parseSvgPath(paPaths[3], 109, 32).points, 0.22, 0.22), paPaths[3], makePriorPairs('ぱ', 3));
+
+    // 三#2 doubled on 三#1, 三#3 doubled on 三#2
+    const sanPaths = DATASET.strokes['三'].paths;
+    expectRelReject('三#2 doubled on 三#1', parseSvgPath(sanPaths[0], 109, 32).points, sanPaths[1], makePriorPairs('三', 1));
+    expectRelReject('三#3 doubled on 三#2', parseSvgPath(sanPaths[1], 109, 32).points, sanPaths[2], makePriorPairs('三', 2));
+
+    // 百#4 starting halfway down 百#3 (both unshifted and shifted), 百#5 on 百#4 top bar, 百#6 doubled on 百#5
+    const hyaku3 = parseSvgPath(KANJIVG_HYAKU[2], 109, 32);
+    const hyaku4 = parseSvgPath(KANJIVG_HYAKU[3], 109, 32);
+    const halfwayStart = { x: hyaku3.start.x, y: (hyaku3.start.y + hyaku3.end.y) / 2 };
+    const cornerPt = { x: hyaku4.end.x, y: halfwayStart.y };
+    const badHyaku4 = [...straightLine(halfwayStart, cornerPt, 16), ...straightLine(cornerPt, hyaku4.end, 16).slice(1)];
+    expectRelReject('百#4 starting halfway down 百#3', badHyaku4, KANJIVG_HYAKU[3], makePriorPairs('百', 3));
+    expectRelReject(
+      '百#4 starting halfway down shifted 百#3',
+      shiftPoints(badHyaku4, 0.1, -0.08),
+      KANJIVG_HYAKU[3],
+      makePriorPairs('百', 3, 0.1, -0.08),
+    );
+    const topBarOf4 = straightLine(hyaku4.start, { x: hyaku4.end.x, y: hyaku4.start.y });
+    expectRelReject('百#5 doubled on 百#4 top bar', topBarOf4, KANJIVG_HYAKU[4], makePriorPairs('百', 4));
+    expectRelReject('百#6 doubled on 百#5', parseSvgPath(KANJIVG_HYAKU[4], 109, 32).points, KANJIVG_HYAKU[5], makePriorPairs('百', 5));
+  });
+
+  it('aligns coherent multi-stroke writing across all 75 hiragana and 637 bundled characters with priorStrokes', () => {
+    // Also verify pixel-space normalization applies cleanly to priorStrokes when canvasSize > 1
+    const iPaths = DATASET.strokes['い'].paths;
+    const scalePx = (pts: readonly Point2D[]) => pts.map((p) => ({ x: (p.x + 0.11) * 320, y: (p.y - 0.09) * 320 }));
+    const pxPrior: PriorStrokePair[] = [{ drawn: scalePx(parseSvgPath(iPaths[0], 109, 24).points), expectedPath: iPaths[0] }];
+    const pxRes = evaluateStroke(scalePx(parseSvgPath(iPaths[1], 109, 24).points), iPaths[1], 109, {
+      canvasSize: 320,
+      priorStrokes: pxPrior,
+    });
+    assert.equal(pxRes.accepted, true, `pixel-space priorStrokes failed: ${JSON.stringify(pxRes)}`);
+
+    const entries = Object.values(DATASET.strokes);
+    const hiragana = entries.filter((e) => /^[\u3040-\u309F]$/.test(e.char));
+    assert.equal(hiragana.length, 75);
+
+    const runMultiStroke = (subset: readonly CharacterStrokes[], cfg: Parameters<typeof transformCharacter>[2]) => {
+      let pass = 0;
+      let total = 0;
+      for (let ei = 0; ei < subset.length; ei += 1) {
+        const entry = subset[ei];
+        const vb = entry.viewBox ?? 109;
+        const strokes = transformCharacter(entry.paths, vb, { ...cfg, seed: ei * 97 + 13 });
+        const priors: PriorStrokePair[] = [];
+        for (let i = 0; i < entry.paths.length; i += 1) {
+          total += 1;
+          const res = evaluateStroke(strokes[i], entry.paths[i], vb, { priorStrokes: priors });
+          if (res.accepted) pass += 1;
+          priors.push({ drawn: strokes[i], expectedPath: entry.paths[i] });
+        }
+      }
+      return { pass, total, rate: pass / total };
+    };
+
+    // Hiragana: 100% across shift, scale, slant, and jitter+wobble+sparse
+    assert.equal(runMultiStroke(hiragana, { dx: 0.1, dy: -0.1 }).rate, 1);
+    assert.equal(runMultiStroke(hiragana, { dx: 0.14, dy: 0 }).rate, 1);
+    assert.equal(runMultiStroke(hiragana, { dx: 0.1, dy: -0.08, jitter: 0.035 }).rate, 1);
+    assert.equal(runMultiStroke(hiragana, { scale: 0.8, deg: 15 }).rate, 1);
+    assert.equal(runMultiStroke(hiragana, { scale: 1.2, deg: -15 }).rate, 1);
+    assert.equal(runMultiStroke(hiragana, { jitter: 0.04, wobble: 0.02, sparse: 8 }).rate, 1);
+
+    // Full dataset (637 chars, 5,037 strokes): >= 99.8% across combined multi-stroke transforms
+    assert.equal(runMultiStroke(entries, { dx: 0.1, dy: -0.1 }).rate, 1);
+    assert.ok(runMultiStroke(entries, { dx: 0.1, dy: -0.08, jitter: 0.035 }).rate >= 0.998);
+    assert.ok(runMultiStroke(entries, { scale: 1.2, deg: -15 }).rate >= 0.998);
+    assert.equal(runMultiStroke(entries, { jitter: 0.04, wobble: 0.02, sparse: 8 }).rate, 1);
   });
 
   it('triggers progressive hint after 2 consecutive misses', () => {
