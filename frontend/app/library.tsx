@@ -17,9 +17,16 @@ import {
 } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Check, PenTool, Search, Volume2, X } from 'lucide-react-native';
-import { cardKey, type CardState, type LearningItem, type PhaseId } from '../src/engine';
+import { Check, Eye, EyeOff, PenTool, Search, Volume2, X } from 'lucide-react-native';
+import {
+  buildWordFurigana,
+  cardKey,
+  type CardState,
+  type LearningItem,
+  type PhaseId,
+} from '../src/engine';
 import { speakJapanese } from '../src/audio/speech';
+import { FuriganaText } from '../src/components/FuriganaText';
 import { CometDivider, ShinkaiAmbientWash } from '../src/components/ShinkaiMotifs';
 import { ShinkaiPressable } from '../src/components/ShinkaiPressable';
 import { StrokeOrderPreview } from '../src/components/StrokeOrderPreview';
@@ -496,14 +503,20 @@ function PhaseBanner({
 function LibraryRow({
   item,
   status,
+  showFurigana,
   onOpen,
   palette,
 }: {
   item: LearningItem;
   status: ItemStatus;
+  showFurigana: boolean;
   onOpen: (item: LearningItem) => void;
   palette: ThemePalette;
 }): React.JSX.Element {
+  const surfaceSegments = useMemo(
+    () => buildWordFurigana(item.surface, item.reading),
+    [item.reading, item.surface],
+  );
   return (
     <View style={[styles.rowCard, { backgroundColor: palette.surface }, cardShadowStyle(palette)]}>
       <ShinkaiPressable
@@ -512,9 +525,15 @@ function LibraryRow({
         accessibilityLabel={`Open details for ${item.surface}, ${item.meaning}`}
         style={({ pressed }) => [styles.rowMainBtn, pressed ? styles.rowPressed : undefined]}
       >
-        <Text {...WEB_JA_PROPS} style={[styles.rowSurface, { color: palette.ink }]}>
-          {item.surface}
-        </Text>
+        <FuriganaText
+          segments={surfaceSegments}
+          showFurigana={showFurigana}
+          align="left"
+          textStyle={[styles.rowSurfaceText, { color: palette.ink }]}
+          furiganaColor={palette.inkMuted}
+          furiganaSize={10}
+          style={styles.rowSurface}
+        />
         <View style={styles.rowCenter}>
           <Text style={[styles.rowMeaning, { color: palette.ink }]} numberOfLines={1}>
             {item.meaning}
@@ -590,26 +609,67 @@ function CometAccentBar({ palette }: { palette: ThemePalette }): React.JSX.Eleme
   );
 }
 
+function FuriganaChip({
+  showFurigana,
+  onToggle,
+  palette,
+}: {
+  showFurigana: boolean;
+  onToggle: () => void;
+  palette: ThemePalette;
+}): React.JSX.Element {
+  const Icon = showFurigana ? Eye : EyeOff;
+  const fg = showFurigana ? palette.primary : palette.ink;
+  return (
+    <ShinkaiPressable
+      onPress={onToggle}
+      accessibilityState={{ selected: showFurigana }}
+      accessibilityLabel="Toggle furigana"
+      style={[
+        styles.outlineActionBtn,
+        {
+          backgroundColor: showFurigana ? palette.primarySoft : palette.surface,
+          borderColor: showFurigana ? palette.primary : palette.borderStrong,
+        },
+      ]}
+    >
+      <View {...DECORATIVE_PROPS}>
+        <Icon size={14} color={fg} strokeWidth={1.75} />
+      </View>
+      <Text style={[styles.outlineActionText, { color: fg }]}>Furigana</Text>
+    </ShinkaiPressable>
+  );
+}
+
 function ModalHeader({
   item,
+  showFurigana,
+  onToggleFurigana,
   onClose,
   palette,
 }: {
   item: LearningItem;
+  showFurigana: boolean;
+  onToggleFurigana: () => void;
   onClose: () => void;
   palette: ThemePalette;
 }): React.JSX.Element {
+  const surfaceSegments = useMemo(
+    () => buildWordFurigana(item.surface, item.reading),
+    [item.reading, item.surface],
+  );
   return (
     <View style={styles.modalHeader}>
       <View style={styles.modalTitleCol}>
-        <Text
+        <FuriganaText
+          segments={surfaceSegments}
+          showFurigana={showFurigana}
+          align="left"
           selectable
-          {...headingProps(2)}
-          {...WEB_JA_PROPS}
-          style={[styles.modalSurface, { color: palette.ink }]}
-        >
-          {item.surface}
-        </Text>
+          textStyle={[styles.modalSurface, { color: palette.ink }]}
+          furiganaColor={palette.inkMuted}
+          furiganaSize={12}
+        />
         <View style={styles.modalReadingRow}>
           <Text selectable style={[styles.modalReading, { color: palette.inkMuted }]}>
             <Text {...WEB_JA_PROPS}>{item.reading}</Text>
@@ -626,15 +686,18 @@ function ModalHeader({
           </ShinkaiPressable>
         </View>
       </View>
-      <ShinkaiPressable
-        onPress={onClose}
-        accessibilityLabel="Close details"
-        style={styles.modalCloseBtn}
-      >
-        <View {...DECORATIVE_PROPS}>
-          <X size={20} color={palette.inkMuted} strokeWidth={1.75} />
-        </View>
-      </ShinkaiPressable>
+      <View style={styles.modalHeaderActions}>
+        <FuriganaChip showFurigana={showFurigana} onToggle={onToggleFurigana} palette={palette} />
+        <ShinkaiPressable
+          onPress={onClose}
+          accessibilityLabel="Close details"
+          style={styles.modalCloseBtn}
+        >
+          <View {...DECORATIVE_PROPS}>
+            <X size={20} color={palette.inkMuted} strokeWidth={1.75} />
+          </View>
+        </ShinkaiPressable>
+      </View>
     </View>
   );
 }
@@ -744,11 +807,13 @@ function ModalFooter({
 function ItemDetailModal({
   item,
   status,
+  showFurigana,
   inspectCharIdx,
   knownNotice,
   strokes,
   triggerRef,
   onSelectChar,
+  onToggleFurigana,
   onMarkKnown,
   onPractice,
   onClose,
@@ -756,11 +821,13 @@ function ItemDetailModal({
 }: {
   item: LearningItem | null;
   status: ItemStatus;
+  showFurigana: boolean;
   inspectCharIdx: number;
   knownNotice: Notice | null;
   strokes: ReturnType<typeof useApp>['dataset']['strokes'];
   triggerRef: React.MutableRefObject<HTMLElement | null>;
   onSelectChar: (idx: number) => void;
+  onToggleFurigana: () => void;
   onMarkKnown: (itemId: string) => void;
   onPractice: (itemId: string) => void;
   onClose: () => void;
@@ -768,6 +835,10 @@ function ItemDetailModal({
 }): React.JSX.Element {
   const dialogRef = useRef<View | null>(null);
   useWebModalFocus(item !== null, dialogRef, triggerRef, onClose);
+  const exampleSegments = useMemo(
+    () => (item?.exampleJp ? buildWordFurigana(item.exampleJp, item.exampleReading ?? '') : []),
+    [item],
+  );
 
   const chars = item?.allChars.length ? item.allChars : item ? [item.surface] : [];
   const activeChar = chars[inspectCharIdx] ?? chars[0] ?? '';
@@ -806,7 +877,13 @@ function ItemDetailModal({
               contentContainerStyle={styles.modalBody}
               showsVerticalScrollIndicator={false}
             >
-              <ModalHeader item={item} onClose={onClose} palette={palette} />
+              <ModalHeader
+                item={item}
+                showFurigana={showFurigana}
+                onToggleFurigana={onToggleFurigana}
+                onClose={onClose}
+                palette={palette}
+              />
               <Text selectable style={[styles.modalMeaning, { color: palette.ink }]}>
                 {item.meaning}
               </Text>
@@ -828,13 +905,15 @@ function ItemDetailModal({
                       { backgroundColor: palette.bg, borderColor: palette.border },
                     ]}
                   >
-                    <Text
+                    <FuriganaText
+                      segments={exampleSegments}
+                      showFurigana={showFurigana}
+                      align="left"
                       selectable
-                      {...WEB_JA_PROPS}
-                      style={[styles.exampleJp, { color: palette.ink }]}
-                    >
-                      {item.exampleJp}
-                    </Text>
+                      textStyle={[styles.exampleJp, { color: palette.ink }]}
+                      furiganaColor={palette.inkMuted}
+                      furiganaSize={11}
+                    />
                     {item.exampleEn ? (
                       <Text selectable style={[styles.exampleEn, { color: palette.inkMuted }]}>
                         {item.exampleEn}
@@ -867,7 +946,15 @@ export default function LibraryScreen(): React.JSX.Element {
 
 function LibraryBrowser({ initialPhase }: { initialPhase: PhaseFilter }) {
   const router = useRouter();
-  const { palette, dataset, cardStates, markItemKnown, markPhaseKnown } = useApp();
+  const {
+    palette,
+    dataset,
+    settings,
+    cardStates,
+    markItemKnown,
+    markPhaseKnown,
+    updateSettings,
+  } = useApp();
   const [phaseFilter, setPhaseFilter] = useState<PhaseFilter>(initialPhase);
   const [query, setQuery] = useState('');
   const [selectedItem, setSelectedItem] = useState<LearningItem | null>(null);
@@ -973,6 +1060,12 @@ function LibraryBrowser({ initialPhase }: { initialPhase: PhaseFilter }) {
     if (phaseFilter !== 'all') handleSelectPhase('all');
   }, [handleSelectPhase, phaseFilter]);
 
+  const handleToggleFurigana = useCallback(() => {
+    void updateSettings({ showFurigana: !settings.showFurigana }).catch((err) => {
+      console.error('[library] Failed to save furigana setting:', err);
+    });
+  }, [settings.showFurigana, updateSettings]);
+
   return (
     <View {...WEB_MAIN_PROPS} style={[styles.root, { backgroundColor: palette.bg }]}>
       <ShinkaiAmbientWash palette={palette} />
@@ -981,9 +1074,16 @@ function LibraryBrowser({ initialPhase }: { initialPhase: PhaseFilter }) {
           <Text {...headingProps(1)} style={[styles.screenTitle, { color: palette.ink }]}>
             Library
           </Text>
-          <Text style={[styles.totalCount, { color: palette.inkMuted }]}>
-            {filteredItems.length} of {dataset.items.length}
-          </Text>
+          <View style={styles.titleMeta}>
+            <Text style={[styles.totalCount, { color: palette.inkMuted }]}>
+              {filteredItems.length} of {dataset.items.length}
+            </Text>
+            <FuriganaChip
+              showFurigana={settings.showFurigana}
+              onToggle={handleToggleFurigana}
+              palette={palette}
+            />
+          </View>
         </View>
         <SearchField query={query} onChange={setQuery} palette={palette} />
         <PhaseFilterBar
@@ -1015,6 +1115,7 @@ function LibraryBrowser({ initialPhase }: { initialPhase: PhaseFilter }) {
       <FlatList
         key={phaseFilter}
         data={filteredItems}
+        extraData={settings.showFurigana}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.listContent}
         initialNumToRender={20}
@@ -1031,6 +1132,7 @@ function LibraryBrowser({ initialPhase }: { initialPhase: PhaseFilter }) {
           <LibraryRow
             item={item}
             status={getItemStatus(item, cardStates)}
+            showFurigana={settings.showFurigana}
             onOpen={handleOpenItem}
             palette={palette}
           />
@@ -1040,11 +1142,13 @@ function LibraryBrowser({ initialPhase }: { initialPhase: PhaseFilter }) {
       <ItemDetailModal
         item={selectedItem}
         status={selectedItem ? getItemStatus(selectedItem, cardStates) : 'new'}
+        showFurigana={settings.showFurigana}
         inspectCharIdx={inspectCharIdx}
         knownNotice={knownNotice}
         strokes={dataset.strokes}
         triggerRef={triggerRef}
         onSelectChar={setInspectCharIdx}
+        onToggleFurigana={handleToggleFurigana}
         onMarkKnown={(id) => void handleMarkItemKnown(id)}
         onPractice={handlePracticeItem}
         onClose={handleCloseModal}
@@ -1070,9 +1174,14 @@ const styles = StyleSheet.create({
   },
   titleRow: {
     flexDirection: 'row',
-    alignItems: 'baseline',
+    alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
+  },
+  titleMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
   screenTitle: {
     fontFamily: FONTS.serifBold,
@@ -1230,11 +1339,13 @@ const styles = StyleSheet.create({
     opacity: 0.78,
   },
   rowSurface: {
+    minWidth: 56,
+    maxWidth: '38%',
+  },
+  rowSurfaceText: {
     fontFamily: FONTS.serifRegular,
     fontSize: 24,
     lineHeight: 30,
-    minWidth: 56,
-    maxWidth: '38%',
   },
   rowCenter: {
     flex: 1,
@@ -1362,6 +1473,11 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  modalHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   modalCloseBtn: {
     minWidth: 44,

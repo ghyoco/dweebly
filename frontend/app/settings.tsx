@@ -526,6 +526,13 @@ function StudyPreferencesSection({
         Writing and study
       </Text>
       <SwitchRow
+        label="Show furigana"
+        hint="Displays hiragana readings above kanji across words, writing, stories, and library"
+        value={settings.showFurigana}
+        onValueChange={(showFurigana) => onPatch({ showFurigana })}
+        palette={palette}
+      />
+      <SwitchRow
         label="Apple Pencil only"
         hint="Ignores palm and finger touches on the writing canvas"
         value={settings.pencilOnly}

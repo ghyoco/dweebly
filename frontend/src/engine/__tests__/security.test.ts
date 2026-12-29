@@ -150,9 +150,15 @@ describe('mergeWithDefaults & ID generators', () => {
     assert.equal(merged.writingRepsPerItem, 10);
     assert.equal(merged.lastSyncedSeq, 0);
     assert.equal(merged.syncUrl, '');
+    assert.equal(merged.showFurigana, true);
     assert.equal('extraField' in merged, false);
     assert.deepEqual(merged.storyScores, { 'Morning Train': 5 });
     assert.equal(({} as Record<string, unknown>).polluted, undefined);
+    assert.equal(mergeWithDefaults({ showFurigana: false }).showFurigana, false);
+    assert.equal(
+      mergeWithDefaults({ showFurigana: 'yes' as unknown as boolean }).showFurigana,
+      true,
+    );
   });
 
   it('generates bounded non-empty device and event IDs', () => {

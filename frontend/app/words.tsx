@@ -11,10 +11,17 @@ import {
   type ViewProps,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Check, Eye, HelpCircle, PenTool, Volume2, X } from 'lucide-react-native';
+import { Check, Eye, EyeOff, HelpCircle, PenTool, Volume2, X } from 'lucide-react-native';
+import { FuriganaText } from '../src/components/FuriganaText';
 import { PracticeRecap } from '../src/components/PracticeRecap';
 import { scenes, Fade } from '../src/components/Scenery';
-import { buildQuizDistractors, cardKey, type LearningItem, type Rating } from '../src/engine';
+import {
+  buildQuizDistractors,
+  buildWordFurigana,
+  cardKey,
+  type LearningItem,
+  type Rating,
+} from '../src/engine';
 import { speakJapanese } from '../src/audio/speech';
 import { ReadingCheck } from '../src/components/ReadingCheck';
 import { RatingBar } from '../src/components/RatingBar';
@@ -64,9 +71,11 @@ function WordsUtilityBar({
   progress,
   wordsDone,
   wordsTarget,
+  showFurigana,
   showRomaji,
   quizMode,
   palette,
+  onToggleFurigana,
   onToggleRomaji,
   onToggleQuiz,
 }: {
@@ -75,12 +84,15 @@ function WordsUtilityBar({
   progress: number;
   wordsDone: number;
   wordsTarget: number;
+  showFurigana: boolean;
   showRomaji: boolean;
   quizMode: boolean;
   palette: ThemePalette;
+  onToggleFurigana: () => void;
   onToggleRomaji: () => void;
   onToggleQuiz: () => void;
 }): React.JSX.Element {
+  const FuriganaIcon = showFurigana ? Eye : EyeOff;
   return (
     <View style={styles.topStack}>
       <View style={styles.topBar}>
@@ -96,6 +108,26 @@ function WordsUtilityBar({
           <Text style={[styles.remaining, { color: palette.inkMuted }]}>{remaining} left</Text>
         </View>
         <View style={styles.toggles}>
+          <ShinkaiPressable
+            onPress={onToggleFurigana}
+            accessibilityState={{ selected: showFurigana }}
+            style={[
+              styles.chip,
+              {
+                backgroundColor: showFurigana ? palette.primarySoft : palette.surface,
+                borderColor: showFurigana ? palette.primary : palette.borderStrong,
+              },
+            ]}
+          >
+            <FuriganaIcon
+              size={14}
+              color={showFurigana ? palette.primary : palette.ink}
+              strokeWidth={1.75}
+            />
+            <Text style={[styles.chipText, { color: showFurigana ? palette.primary : palette.ink }]}>
+              Furigana
+            </Text>
+          </ShinkaiPressable>
           <ShinkaiPressable
             onPress={onToggleRomaji}
             accessibilityState={{ selected: showRomaji }}
@@ -202,11 +234,17 @@ function QuizChoiceRow({
 
 function ExampleSentenceBox({
   item,
+  showFurigana,
   palette,
 }: {
   item: LearningItem;
+  showFurigana: boolean;
   palette: ThemePalette;
 }): React.JSX.Element | null {
+  const segments = useMemo(
+    () => buildWordFurigana(item.exampleJp ?? '', item.exampleReading ?? ''),
+    [item.exampleJp, item.exampleReading],
+  );
   if (!item.exampleJp) return null;
   return (
     <View style={[styles.exampleBox, { backgroundColor: palette.bg, borderColor: palette.border }]}>
@@ -223,14 +261,15 @@ function ExampleSentenceBox({
           <Volume2 size={16} color={palette.ink} strokeWidth={1.75} />
         </ShinkaiPressable>
       </View>
-      <Text style={[styles.exampleJp, { color: palette.ink }]} selectable {...JA_TEXT_PROPS}>
-        {item.exampleJp}
-      </Text>
-      {item.exampleReading && item.exampleReading !== item.exampleJp ? (
-        <Text style={[styles.exampleReading, { color: palette.inkMuted }]} selectable {...JA_TEXT_PROPS}>
-          {item.exampleReading}
-        </Text>
-      ) : null}
+      <FuriganaText
+        segments={segments}
+        showFurigana={showFurigana}
+        align="left"
+        selectable
+        textStyle={[styles.exampleJp, { color: palette.ink }]}
+        furiganaColor={palette.inkMuted}
+        furiganaSize={11}
+      />
       {item.exampleEn ? (
         <Text style={[styles.exampleEn, { color: palette.inkMuted }]} selectable>
           {item.exampleEn}
@@ -295,6 +334,7 @@ function AnswerRevealSection({
   item,
   feedback,
   correct,
+  showFurigana,
   showRomaji,
   strokesByChar,
   palette,
@@ -305,6 +345,7 @@ function AnswerRevealSection({
   item: LearningItem;
   feedback: string | null;
   correct: boolean;
+  showFurigana: boolean;
   showRomaji: boolean;
   strokesByChar: Record<string, { strokeCount: number } | undefined>;
   palette: ThemePalette;
@@ -346,7 +387,7 @@ function AnswerRevealSection({
       <Text style={[styles.meaning, { color: palette.ink }]} selectable {...webHeadingProps(2)}>
         {item.meaning}
       </Text>
-      <ExampleSentenceBox item={item} palette={palette} />
+      <ExampleSentenceBox item={item} showFurigana={showFurigana} palette={palette} />
       <CharacterBreakdownRow
         item={item}
         strokesByChar={strokesByChar}
@@ -361,7 +402,16 @@ function AnswerRevealSection({
 export default function WordsScreen(): React.JSX.Element {
   const router = useRouter();
   const { width } = useWindowDimensions();
-  const { palette, dataset, settings, wordsQueue, todayStats, cardStates, recordReview } = useApp();
+  const {
+    palette,
+    dataset,
+    settings,
+    wordsQueue,
+    todayStats,
+    cardStates,
+    recordReview,
+    updateSettings,
+  } = useApp();
 
   const [quizMode, setQuizMode] = useState(settings.quizModeDefault);
   const [typing, setTyping] = useState(false);
@@ -398,6 +448,17 @@ export default function WordsScreen(): React.JSX.Element {
     return deterministicShuffle([currentItem, ...distractors], `${currentItem.id}:${attempt}`);
   }, [currentItem, dataset.items, quizMode, attempt]);
 
+  const surfaceFurigana = useMemo(
+    () => (currentItem ? buildWordFurigana(currentItem.surface, currentItem.reading) : []),
+    [currentItem],
+  );
+
+  const toggleFurigana = () => {
+    void updateSettings({ showFurigana: !settings.showFurigana }).catch((err) => {
+      console.error('[Words] Failed to save furigana setting:', err);
+    });
+  };
+
   const handleRate = async (rating: Rating) => {
     if (!currentItem || submitting) return;
     setSubmitting(true);
@@ -426,6 +487,7 @@ export default function WordsScreen(): React.JSX.Element {
   const available = Math.min(width, 700) - (compact ? 150 : 98);
   const fontSize = Math.min(compact ? 58 : isNarrow ? 74 : 96,
     Math.max(20, available / (currentItem.surface.length * 1.5)));
+  const surfaceFuriganaSize = Math.max(12, Math.min(20, Math.round(fontSize * 0.24)));
   const sessionProgress = todayStats.wordsDone / Math.max(1, todayStats.wordsTarget);
 
   return (
@@ -439,9 +501,11 @@ export default function WordsScreen(): React.JSX.Element {
           progress={sessionProgress}
           wordsDone={todayStats.wordsDone}
           wordsTarget={todayStats.wordsTarget}
+          showFurigana={settings.showFurigana}
           showRomaji={showRomaji}
           quizMode={quizMode}
           palette={palette}
+          onToggleFurigana={toggleFurigana}
           onToggleRomaji={() => setShowRomaji((v) => !v)}
           onToggleQuiz={() => {
             setQuizMode((v) => !v);
@@ -466,17 +530,23 @@ export default function WordsScreen(): React.JSX.Element {
               <Image source={scenes.words} resizeMode="cover" style={styles.promptArt} />
               <Fade color={palette.surface} vertical stops={[[0, 0.12], [48, 0.25], [98, 1], [100, 1]]} />
               <Fade color={palette.surface} stops={[[0, 1], [30, 0.96], [65, 0]]} />
-              <Text
-                style={[
-                  styles.surface,
-                  { color: palette.ink, fontSize, lineHeight: fontSize * 1.4 },
-                ]}
+              <FuriganaText
+                segments={surfaceFurigana}
+                showFurigana={settings.showFurigana}
+                align="left"
                 selectable
-                {...JA_TEXT_PROPS}
-                {...webHeadingProps(1)}
-              >
-                {currentItem.surface}
-              </Text>
+                furiganaColor={palette.inkMuted}
+                furiganaSize={surfaceFuriganaSize}
+                textStyle={[
+                  styles.surface,
+                  {
+                    color: palette.ink,
+                    fontSize,
+                    lineHeight: Math.round(fontSize * (settings.showFurigana ? 1.18 : 1.4)),
+                  },
+                ]}
+                style={styles.surfaceWrap}
+              />
               {compact && (
                 <ShinkaiPressable
                   onPress={() => speakSafe(currentItem.reading)}
@@ -516,6 +586,7 @@ export default function WordsScreen(): React.JSX.Element {
                 item={currentItem}
                 correct={!quizMode || quizCorrect}
                 feedback={quizMode ? quizFeedback : reading?.feedback ?? null}
+                showFurigana={settings.showFurigana}
                 showRomaji={showRomaji}
                 strokesByChar={dataset.strokes}
                 palette={palette}
@@ -592,6 +663,7 @@ const styles = StyleSheet.create({
   },
   toggles: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
   },
   chip: {
@@ -624,6 +696,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     paddingVertical: 20,
   },
+  surfaceWrap: { flexShrink: 1 },
   surface: { fontFamily: FONTS.jpSemiBold, flexShrink: 1 },
   audioBtn: {
     flexDirection: 'row',
@@ -740,11 +813,6 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.serifRegular,
     fontSize: 17,
     lineHeight: 27,
-  },
-  exampleReading: {
-    fontFamily: FONTS.serifRegular,
-    fontSize: 14,
-    lineHeight: 20,
   },
   exampleEn: {
     fontFamily: FONTS.sansRegular,

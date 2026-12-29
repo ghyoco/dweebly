@@ -16,6 +16,7 @@ export interface UserSettings {
   writeFullWord: boolean;
   writingRepsPerItem: number;
   quizModeDefault: boolean;
+  showFurigana: boolean;
   storyScores?: Record<string, number>;
   syncUrl: string;
   syncToken: string;
@@ -200,6 +201,7 @@ export function buildDefaultSettings(): UserSettings {
     writeFullWord: false,
     writingRepsPerItem: 5,
     quizModeDefault: false,
+    showFurigana: true,
     syncUrl: '',
     syncToken: '',
     deviceId: createDeviceId(),
@@ -233,6 +235,7 @@ export function mergeWithDefaults(partial: Partial<UserSettings> | null): UserSe
     writeFullWord: typeof raw.writeFullWord === 'boolean' ? raw.writeFullWord : defaults.writeFullWord,
     writingRepsPerItem: clampInt(raw.writingRepsPerItem, 1, 10, defaults.writingRepsPerItem),
     quizModeDefault: typeof raw.quizModeDefault === 'boolean' ? raw.quizModeDefault : defaults.quizModeDefault,
+    showFurigana: typeof raw.showFurigana === 'boolean' ? raw.showFurigana : defaults.showFurigana,
     ...(storyScores ? { storyScores } : {}),
     syncUrl: tryValidateSyncUrl(raw.syncUrl),
     syncToken: typeof raw.syncToken === 'string' && raw.syncToken.length <= 512 ? raw.syncToken.trim() : '',

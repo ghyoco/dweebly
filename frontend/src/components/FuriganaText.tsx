@@ -16,6 +16,7 @@ export interface FuriganaPart {
   readonly reading?: string;
   readonly color?: string;
   readonly furiganaColor?: string;
+  readonly underline?: boolean;
 }
 
 export interface FuriganaTextProps {
@@ -72,8 +73,14 @@ function PlainText({
         style={[align === 'center' && styles.textCenter, textStyle]}
       >
         {segments.map((seg, idx) =>
-          seg.color ? (
-            <Text key={idx} style={{ color: seg.color }}>
+          seg.color || seg.underline ? (
+            <Text
+              key={idx}
+              style={[
+                seg.color ? { color: seg.color } : undefined,
+                seg.underline ? styles.underline : undefined,
+              ]}
+            >
               {seg.text}
             </Text>
           ) : (
@@ -114,7 +121,11 @@ function RubyUnit({
       <Text
         {...JA_TEXT_PROPS}
         selectable={selectable}
-        style={[textStyle, part.color ? { color: part.color } : undefined]}
+        style={[
+          textStyle,
+          part.color ? { color: part.color } : undefined,
+          part.underline ? styles.underline : undefined,
+        ]}
       >
         {part.text}
       </Text>
@@ -164,7 +175,11 @@ export function FuriganaText({
               <Text
                 {...JA_TEXT_PROPS}
                 selectable={selectable}
-                style={[textStyle, seg.color ? { color: seg.color } : undefined]}
+                style={[
+                  textStyle,
+                  seg.color ? { color: seg.color } : undefined,
+                  seg.underline ? styles.underline : undefined,
+                ]}
               >
                 {token}
               </Text>
@@ -201,5 +216,8 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.jpRegular,
     textAlign: 'center',
     marginBottom: -2,
+  },
+  underline: {
+    textDecorationLine: 'underline',
   },
 });

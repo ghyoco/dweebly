@@ -24,6 +24,7 @@ import {
   Volume2,
 } from 'lucide-react-native';
 import {
+  buildWordFurigana,
   canAnswerInHiragana,
   cardKey,
   getAnswerChars,
@@ -32,6 +33,7 @@ import {
   type Rating,
 } from '../src/engine';
 import { speakJapanese, stopSpeech } from '../src/audio/speech';
+import { FuriganaText } from '../src/components/FuriganaText';
 import { PencilCanvas } from '../src/components/PencilCanvas';
 import { RatingBar } from '../src/components/RatingBar';
 import { PracticeRecap } from '../src/components/PracticeRecap';
@@ -415,6 +417,7 @@ function WriteControlBar({
 function CompletionBanner({
   item,
   useHiragana,
+  showFurigana,
   activeChar,
   nextChar,
   repsTarget,
@@ -433,6 +436,7 @@ function CompletionBanner({
 }: {
   item: LearningItem;
   useHiragana: boolean;
+  showFurigana: boolean;
   activeChar: string;
   nextChar: string | undefined;
   repsTarget: number;
@@ -517,12 +521,28 @@ function CompletionBanner({
       ) : null}
       {allRepsDone ? (
         <View style={styles.rateSection}>
-          <Text style={[styles.ratePrompt, { color: palette.inkMuted }]}>
-            Rate how easily you recalled{' '}
-            <Text style={styles.jpRegularInline} {...JA_TEXT_PROPS}>
-              {useHiragana ? item.reading : item.surface}
+          <View style={styles.ratePromptRow}>
+            <Text style={[styles.ratePrompt, { color: palette.inkMuted }]}>
+              Rate how easily you recalled
             </Text>
-          </Text>
+            {useHiragana ? (
+              <Text
+                style={[styles.ratePrompt, styles.jpRegularInline, { color: palette.inkMuted }]}
+                {...JA_TEXT_PROPS}
+              >
+                {item.reading}
+              </Text>
+            ) : (
+              <FuriganaText
+                segments={buildWordFurigana(item.surface, item.reading)}
+                showFurigana={showFurigana}
+                align="left"
+                textStyle={[styles.ratePrompt, styles.jpRegularInline, { color: palette.inkMuted }]}
+                furiganaColor={palette.inkSubtle}
+                furiganaSize={10}
+              />
+            )}
+          </View>
           <RatingBar itemId={item.id} mode="writing" palette={palette} onRate={onRate} disabled={submitting} />
           {reviewError ? (
             <Text
@@ -836,6 +856,7 @@ export default function WriteScreen(): React.JSX.Element {
     <CompletionBanner
       item={currentItem}
       useHiragana={useHiragana}
+      showFurigana={settings.showFurigana}
       activeChar={activeChar}
       nextChar={targets[charIdx + 1]}
       repsTarget={repsTarget}
@@ -1280,6 +1301,12 @@ const styles = StyleSheet.create({
   },
   rateSection: {
     gap: 8,
+  },
+  ratePromptRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'flex-end',
+    gap: 5,
   },
   ratePrompt: {
     fontFamily: FONTS.sansRegular,

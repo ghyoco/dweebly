@@ -172,4 +172,18 @@ describe('buildSentenceFurigana', () => {
     }
     assert.ok(checked >= 379, `expected >= 379 blankable sentences, got ${checked}`);
   });
+
+  it('aligns every story line in japun-web.json with highlighted target furigana', () => {
+    const storyItems = dataset.items.filter((item) => Boolean(item.story));
+    assert.ok(storyItems.length >= 100, `expected >= 100 story lines, got ${storyItems.length}`);
+    for (const item of storyItems) {
+      assert.ok(item.exampleJp && item.exampleReading, `${item.id} missing example`);
+      const sf = buildSentenceFurigana(item.exampleJp, item.exampleReading, item.surface, item.reading);
+      const combined = [...sf.before, ...sf.answer, ...sf.after];
+      assertValidSegments(combined, `${item.id} story`);
+      assert.equal(joinText(combined), item.exampleJp, `${item.id} story text`);
+      assert.equal(toHira(joinReading(combined)), toHira(item.exampleReading), `${item.id} story reading`);
+      assert.deepEqual(sf.answer, buildWordFurigana(item.surface, item.reading), `${item.id} story target`);
+    }
+  });
 });

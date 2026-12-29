@@ -146,12 +146,17 @@ function Sentence({ prompt, showRomaji, showFurigana, filled, answer }: {
 }
 
 function Clue({ prompt, finished, revealed }: Practice) {
-  const { palette: p } = useApp();
-  const [furigana, setFurigana] = useState(true);
+  const { palette: p, settings, updateSettings } = useApp();
   const [sentence, setSentence] = useState(false);
   const [answer, setAnswer] = useState(false);
   const { item } = prompt;
   const blank = prompt.kind === 'sentence';
+  const furigana = settings.showFurigana;
+  const toggleFurigana = () => {
+    void updateSettings({ showFurigana: !furigana }).catch((err) => {
+      console.error('[Unlimited] Failed to save furigana setting:', err);
+    });
+  };
   return (
     <View style={s.center}>
       {!blank && <Text style={[s.label, { color: p.inkMuted }]}>Write in Japanese</Text>}
@@ -161,7 +166,9 @@ function Clue({ prompt, finished, revealed }: Practice) {
         {item.meaning}{answer && <Text style={{ color: p.primary }}> · {item.romaji}</Text>}
       </Text>
       <View style={[s.row, s.wrap]}>
-        {blank && <ClueToggle label="Furigana" on={furigana} toggle={() => setFurigana(!furigana)} />}
+        {(blank || finished || revealed) && (
+          <ClueToggle label="Furigana" on={furigana} toggle={toggleFurigana} />
+        )}
         {blank && <ClueToggle label="Sentence romaji" on={sentence} toggle={() => setSentence(!sentence)} />}
         <ClueToggle label="Answer romaji" on={answer} toggle={() => setAnswer(!answer)} />
       </View>
@@ -170,7 +177,7 @@ function Clue({ prompt, finished, revealed }: Practice) {
 }
 
 function Answer({ prompt, chars, written, revealed, finished, activeScript, canHiragana, locked, switchScript }: Practice) {
-  const { palette: p } = useApp();
+  const { palette: p, settings } = useApp();
   const status = revealed ? (finished ? 'Copied · Incomplete' : 'Incomplete · Trace the answer')
     : finished ? 'Complete' : `Write character ${written + 1} of ${chars.length}`;
   const color = revealed ? p.warning : finished ? p.success : p.inkMuted;
@@ -182,7 +189,7 @@ function Answer({ prompt, chars, written, revealed, finished, activeScript, canH
           backgroundColor: revealed ? p.warningSoft : p.successSoft,
           borderColor: revealed ? p.warning : p.success,
         }]}>
-          <FuriganaText segments={prompt.answerFurigana} showFurigana
+          <FuriganaText segments={prompt.answerFurigana} showFurigana={settings.showFurigana}
             textStyle={[s.answerKeyText, { color: p.ink }]}
             furiganaColor={revealed ? p.warning : p.success} furiganaSize={12} />
         </View>
