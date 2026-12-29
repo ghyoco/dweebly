@@ -18,6 +18,7 @@ export interface UserSettings {
   quizModeDefault: boolean;
   showFurigana: boolean;
   storyScores?: Record<string, number>;
+  kanaMixups?: string[];
   syncUrl: string;
   syncToken: string;
   deviceId: string;
@@ -51,6 +52,7 @@ export interface StorageAdapter {
   replaceAll(events: ReviewEvent[], settings: UserSettings): Promise<void>;
 }
 
+export const MAX_KANA_MIXUPS = 64;
 const MAX_EVENT_STR_LEN = 128;
 const MAX_DURATION_MS = 86_400_000;
 const MIN_REVIEW_MS = 0;
@@ -215,6 +217,10 @@ export function mergeWithDefaults(partial: Partial<UserSettings> | null): UserSe
   if (!partial || typeof partial !== 'object' || Array.isArray(partial)) return defaults;
   const raw = partial as Record<string, unknown>;
   const storyScores = sanitizeStoryScores(raw.storyScores);
+  const kanaMixups = Array.isArray(raw.kanaMixups)
+    ? raw.kanaMixups.slice(-MAX_KANA_MIXUPS).filter((pair): pair is string =>
+      typeof pair === 'string' && /^(?:[ぁ-ん]{2}|[ァ-ン]{2})$/.test(pair) && pair[0] !== pair[1])
+    : [];
   const lastSyncedSeq =
     typeof raw.lastSyncedSeq === 'number' && Number.isSafeInteger(raw.lastSyncedSeq) && raw.lastSyncedSeq >= 0
       ? raw.lastSyncedSeq
@@ -237,6 +243,7 @@ export function mergeWithDefaults(partial: Partial<UserSettings> | null): UserSe
     quizModeDefault: typeof raw.quizModeDefault === 'boolean' ? raw.quizModeDefault : defaults.quizModeDefault,
     showFurigana: typeof raw.showFurigana === 'boolean' ? raw.showFurigana : defaults.showFurigana,
     ...(storyScores ? { storyScores } : {}),
+    ...(kanaMixups.length ? { kanaMixups } : {}),
     syncUrl: tryValidateSyncUrl(raw.syncUrl),
     syncToken: typeof raw.syncToken === 'string' && raw.syncToken.length <= 512 ? raw.syncToken.trim() : '',
     deviceId: isBoundedNonEmptyString(raw.deviceId) ? raw.deviceId.trim() : defaults.deviceId,

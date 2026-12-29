@@ -23,6 +23,8 @@ import { KATAWARE_DARK, TENKI_LIGHT, type ThemePalette } from '../src/theme/toke
 
 const ROUTE_TITLES: Record<string, string> = {
   index: 'Today — Japun',
+  kana: 'Kana practice — Japun',
+  'kana-table': 'Kana tables — Japun',
   extra: 'Story quiz — Japun',
   words: 'Words — Japun',
   write: 'Write — Japun',

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
-  BookOpen, Brush, Check, Flame, House, LibraryBig, Settings, Sparkles, X,
+  BookOpen, Brush, Check, Flame, House, Languages, LibraryBig, Settings, Sparkles, X,
 } from 'lucide-react-native';
 import Svg, { Path } from 'react-native-svg';
 import { localDay } from '../engine';
@@ -12,6 +12,7 @@ import { ShinkaiPressable } from './ShinkaiPressable';
 
 const pages = [
   { route: 'index', href: '/', name: 'Today', Icon: House },
+  { route: 'kana', href: '/kana', name: 'Kana', Icon: Languages },
   { route: 'words', href: '/words', name: 'Words', Icon: BookOpen },
   { route: 'write', href: '/write', name: 'Writing', Icon: Brush },
   { route: 'library', href: '/library', name: 'Library', Icon: LibraryBig },
@@ -36,12 +37,13 @@ function Brand() {
   );
 }
 
-function PageLink({ page, current, mobile }: {
-  page: typeof pages[number]; current: string; mobile: boolean;
+function PageLink({ page, current, mobile, compact }: {
+  page: typeof pages[number]; current: string; mobile: boolean; compact?: boolean;
 }) {
   const { palette } = useApp();
   const router = useRouter();
-  const active = current === page.route || (current === 'unlimited' && page.route === 'write');
+  const active = current === page.route || (current === 'unlimited' && page.route === 'write')
+    || (current === 'kana-table' && page.route === 'kana');
   const color = mobile ? (active ? palette.primary : palette.inkMuted) : sky.white;
   return (
     <ShinkaiPressable
@@ -50,7 +52,7 @@ function PageLink({ page, current, mobile }: {
       accessibilityState={{ selected: active }}
       style={[styles.link, mobile && styles.mobileLink]}
     >
-      <page.Icon color={color} size={mobile ? 21 : 18} strokeWidth={active ? 2.3 : 1.8} />
+      {!compact && <page.Icon color={color} size={mobile ? 21 : 18} strokeWidth={active ? 2.3 : 1.8} />}
       <Text style={[mobile ? styles.mobileLabel : styles.linkLabel, { color }]}>
         {mobile && page.route === 'extra' ? 'Quiz' : page.name}
       </Text>
@@ -142,8 +144,10 @@ export function TopBar({ current }: { current: string }) {
     <View style={[pageFrame, styles.row, width < NAV_WIDTH && styles.compact]}>
       <Brand />
       {width >= NAV_WIDTH && (
-        <View style={[styles.links, { gap: width < 1000 ? 14 : 28 }]}>
-          {pages.map(page => <PageLink key={page.route} page={page} current={current} mobile={false} />)}
+        <View style={[styles.links, { gap: width < 1040 ? 14 : 28 }]}>
+          {pages.map(page => (
+            <PageLink key={page.route} page={page} current={current} mobile={false} compact={width < 950} />
+          ))}
         </View>
       )}
       <Utilities current={current} />
