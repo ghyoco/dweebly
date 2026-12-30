@@ -1,26 +1,11 @@
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const scriptDir = dirname(fileURLToPath(import.meta.url));
-const frontendRoot = resolve(scriptDir, '..');
-const backendDataDir = resolve(frontendRoot, '..', 'backend', 'data');
-const targetDataDir = resolve(frontendRoot, 'assets', 'data');
-
-mkdirSync(targetDataDir, { recursive: true });
-
-const files = ['japun-web.json', 'japun.sqlite'];
-let copied = 0;
-
-for (const file of files) {
-  const src = resolve(backendDataDir, file);
-  const dst = resolve(targetDataDir, file);
-  if (!existsSync(src)) {
-    throw new Error(`Missing dataset artifact: ${src}. Run backend build:data first.`);
-  }
-  copyFileSync(src, dst);
-  copied += 1;
-  console.log(`Synced ${file} -> assets/data/${file}`);
+const source = new URL('../../backend/data/japun-web.json', import.meta.url);
+const targetDir = new URL('../assets/data/', import.meta.url);
+if (!existsSync(source)) {
+  throw new Error('Missing backend/data/japun-web.json. Run backend build:data first.');
 }
 
-console.log(`Dataset sync complete (${copied} files).`);
+mkdirSync(targetDir, { recursive: true });
+copyFileSync(source, new URL('japun-web.json', targetDir));
+console.log('Synced assets/data/japun-web.json');

@@ -31,7 +31,7 @@ The four rating buttons preview the next review interval for that card. **Again*
 
 - `frontend/` — Expo SDK 53 (React Native + Expo Router + Expo Web) app, iPad/iPhone UI, offline storage seam (`expo-sqlite` on native, IndexedDB on web), and `assets/data/` offline bundle.
 - `frontend/src/engine/` — Pure TypeScript core (zero RN/DOM deps): SVG path parser/resampler, stroke matcher, tapered brush ink geometry, FSRS-5 scheduler + event replay, and multi-char target extractor.
-- `frontend/modules/apple-pencil-view/` — Local Swift/Obj-C Expo Native Module capturing hardware Apple Pencil touches on iPadOS with a Pointer Events web fallback.
+- `frontend/modules/apple-pencil-view/` — Local Swift Expo module capturing Apple Pencil touches on iPadOS. Web input uses Pointer Events in `frontend/src/components/PencilCanvas.web.tsx`.
 - `backend/` — KanjiVG dataset builder (`japun.sqlite` + `japun-web.json`) and zero-dependency Node 24 `node:http` + `node:sqlite` sync & static web server.
 - `.github/workflows/ios-unsigned.yml` — Free `macos-latest` build pipeline producing an unsigned native iOS/iPadOS `.ipa`.
 
