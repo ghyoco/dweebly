@@ -17,7 +17,7 @@ import {
 } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Check, Eye, EyeOff, PenTool, Search, Volume2, X } from 'lucide-react-native';
+import { Bookmark, Check, Eye, EyeOff, Grid2X2, PenTool, Search, Volume2, X } from 'lucide-react-native';
 import {
   buildWordFurigana,
   cardKey,
@@ -158,7 +158,7 @@ function getItemStatus(item: LearningItem, cardStates: ReadonlyMap<string, CardS
   const rec = cardStates.get(cardKey(item.id, 'recognition'));
   const wr = cardStates.get(cardKey(item.id, 'writing'));
   if (rec?.knownSkipped || wr?.knownSkipped) return 'known';
-  if ((rec?.reps ?? 0) > 0 || (wr?.reps ?? 0) > 0) return 'studied';
+  if (rec?.reps || wr?.reps || cardStates.get(cardKey(item.id, 'listening'))?.reps) return 'studied';
   return 'new';
 }
 
@@ -560,18 +560,20 @@ function LibraryRow({
 }
 
 function LibraryEmptyState({
+  bookmarks,
   query,
   phaseFilter,
   onReset,
   palette,
 }: {
+  bookmarks: boolean;
   query: string;
   phaseFilter: PhaseFilter;
   onReset: () => void;
   palette: ThemePalette;
 }): React.JSX.Element {
   const trimmed = query.trim();
-  const title = trimmed ? `No matches for "${trimmed}"` : 'No items in this phase';
+  const title = trimmed ? `No matches for "${trimmed}"` : bookmarks ? 'No saved items here' : 'No items in this phase';
   const ctaLabel = trimmed && phaseFilter === 'all' ? 'Clear search' : 'Reset filters';
 
   return (
@@ -580,7 +582,7 @@ function LibraryEmptyState({
         {title}
       </Text>
       <Text style={[styles.emptyBody, { color: palette.inkMuted }]}>
-        Try kanji, kana, romaji, or an English meaning.
+        {bookmarks ? 'Open an item and choose Save to keep it here.' : 'Try kanji, kana, romaji, or an English meaning.'}
       </Text>
       <ShinkaiPressable
         onPress={onReset}
@@ -744,6 +746,29 @@ function ModalCharTabs({
   );
 }
 
+function BookmarkButton({ itemId }: { itemId: string }) {
+  const { palette: p, settings, updateSettings } = useApp();
+  const ids = settings.savedItems ?? [];
+  const saved = ids.includes(itemId);
+  const [failed, setFailed] = useState(false);
+  const toggle = async () => {
+    setFailed(false);
+    try {
+      await updateSettings({ savedItems: saved ? ids.filter(id => id !== itemId) : [...ids, itemId] });
+    } catch (err) {
+      console.error('[library] Saving bookmark failed', err);
+      setFailed(true);
+    }
+  };
+  return (
+    <ShinkaiPressable accessibilityState={{ selected: saved }} onPress={toggle} style={styles.shortcut}>
+      <Bookmark color={p.primary} fill={saved ? p.primary : 'none'} size={17} />
+      <Text style={[styles.filterText, { color: p.primary }]}>{saved ? 'Remove from saved' : 'Save'}</Text>
+      {failed && <Text accessibilityRole="alert" style={{ color: p.danger }}>Could not save</Text>}
+    </ShinkaiPressable>
+  );
+}
+
 function ModalFooter({
   itemId,
   status,
@@ -887,6 +912,7 @@ function ItemDetailModal({
               <Text selectable style={[styles.modalMeaning, { color: palette.ink }]}>
                 {item.meaning}
               </Text>
+              <BookmarkButton itemId={item.id} />
               {chars.length > 1 ? (
                 <ModalCharTabs
                   chars={chars}
@@ -956,6 +982,8 @@ function LibraryBrowser({ initialPhase }: { initialPhase: PhaseFilter }) {
     updateSettings,
   } = useApp();
   const [phaseFilter, setPhaseFilter] = useState<PhaseFilter>(initialPhase);
+  const [bookmarks, setBookmarks] = useState(false);
+  const saved = useMemo(() => new Set(settings.savedItems), [settings.savedItems]);
   const [query, setQuery] = useState('');
   const [selectedItem, setSelectedItem] = useState<LearningItem | null>(null);
   const [inspectCharIdx, setInspectCharIdx] = useState(0);
@@ -976,6 +1004,7 @@ function LibraryBrowser({ initialPhase }: { initialPhase: PhaseFilter }) {
   const filteredItems = useMemo(() => {
     const q = query.trim().toLowerCase();
     return dataset.items.filter((item) => {
+      if (bookmarks && !saved.has(item.id)) return false;
       if (phaseFilter !== 'all' && item.phase !== phaseFilter) return false;
       if (!q) return true;
       return (
@@ -985,7 +1014,7 @@ function LibraryBrowser({ initialPhase }: { initialPhase: PhaseFilter }) {
         item.meaning.toLowerCase().includes(q)
       );
     });
-  }, [dataset.items, phaseFilter, query]);
+  }, [dataset.items, phaseFilter, query, bookmarks, saved]);
 
   const skippableInPhase = useMemo(() => {
     if (phaseFilter === 'all') return 0;
@@ -1056,6 +1085,7 @@ function LibraryBrowser({ initialPhase }: { initialPhase: PhaseFilter }) {
   );
 
   const handleResetFilters = useCallback(() => {
+    setBookmarks(false);
     setQuery('');
     if (phaseFilter !== 'all') handleSelectPhase('all');
   }, [handleSelectPhase, phaseFilter]);
@@ -1085,6 +1115,19 @@ function LibraryBrowser({ initialPhase }: { initialPhase: PhaseFilter }) {
             />
           </View>
         </View>
+        <View style={[styles.titleRow, { flexWrap: 'wrap' }]}>
+          <ShinkaiPressable style={styles.shortcut} onPress={() => router.navigate({
+            pathname: '/kana-table', params: { script: phaseFilter === 'katakana' ? 'katakana' : 'hiragana' },
+          })}>
+            <Grid2X2 size={17} color={palette.primary} />
+            <Text style={[styles.filterText, { color: palette.primary }]}>Kana tables</Text>
+          </ShinkaiPressable>
+          <ShinkaiPressable style={styles.shortcut} accessibilityState={{ selected: bookmarks }}
+            onPress={() => setBookmarks(!bookmarks)}>
+            <Bookmark size={17} color={palette.primary} fill={bookmarks ? palette.primary : 'none'} />
+            <Text style={[styles.filterText, { color: palette.primary }]}>{bookmarks ? 'Show all' : 'Saved'} ({saved.size})</Text>
+          </ShinkaiPressable>
+        </View>
         <SearchField query={query} onChange={setQuery} palette={palette} />
         <PhaseFilterBar
           phaseFilter={phaseFilter}
@@ -1093,7 +1136,7 @@ function LibraryBrowser({ initialPhase }: { initialPhase: PhaseFilter }) {
           onSelect={handleSelectPhase}
           palette={palette}
         />
-        {phaseFilter !== 'all' ? (
+        {!bookmarks && phaseFilter !== 'all' ? (
           <PhaseBanner
             phase={phaseFilter}
             shownCount={filteredItems.length}
@@ -1122,6 +1165,7 @@ function LibraryBrowser({ initialPhase }: { initialPhase: PhaseFilter }) {
         maxToRenderPerBatch={24}
         ListEmptyComponent={
           <LibraryEmptyState
+            bookmarks={bookmarks}
             query={query}
             phaseFilter={phaseFilter}
             onReset={handleResetFilters}
@@ -1172,7 +1216,9 @@ const styles = StyleSheet.create({
     width: '100%',
     alignSelf: 'center',
   },
+  shortcut: { flexDirection: 'row', gap: 6, alignItems: 'center', minHeight: 44 },
   titleRow: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',

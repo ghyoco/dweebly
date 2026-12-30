@@ -120,7 +120,33 @@ async function pickNativeJapaneseVoice(): Promise<string | undefined> {
   }
 }
 
-async function speakWebSynthesis(spoken: string, rate: number, id: number): Promise<SpeechResult> {
+function awaitSpeechStart(play: (finish: (ok: boolean) => void) => void): Promise<SpeechResult> {
+  return new Promise(resolve => {
+    const timer = setTimeout(() => resolve({ ok: false, error: 'Speech did not start' }), 5000);
+    play(ok => {
+      clearTimeout(timer);
+      resolve({ ok });
+    });
+  });
+}
+
+function playUtterance(synth: SpeechSynthesis, utterance: SpeechSynthesisUtterance, verify: boolean) {
+  activeUtterance = utterance;
+  const clearRef = () => {
+    if (activeUtterance === utterance) activeUtterance = null;
+  };
+  utterance.onend = clearRef;
+  utterance.onerror = clearRef;
+  if (verify) return awaitSpeechStart(finish => {
+    utterance.onstart = () => finish(true);
+    utterance.onerror = () => { clearRef(); finish(false); };
+    synth.speak(utterance);
+  });
+  synth.speak(utterance);
+  return { ok: true };
+}
+
+async function speakWebSynthesis(spoken: string, rate: number, id: number, verify: boolean): Promise<SpeechResult> {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
     return { ok: false, error: 'Speech synthesis unavailable in this browser' };
   }
@@ -138,16 +164,10 @@ async function speakWebSynthesis(spoken: string, rate: number, id: number): Prom
     utterance.pitch = 1.0;
     const voice = await pickJapaneseWebVoice(synth);
     if (id !== playbackId) return { ok: false, error: 'Playback cancelled' };
+    if (verify && !voice) return { ok: false, error: 'No Japanese voice' };
     if (voice) utterance.voice = voice;
 
-    activeUtterance = utterance;
-    const clearRef = () => {
-      if (activeUtterance === utterance) activeUtterance = null;
-    };
-    utterance.onend = clearRef;
-    utterance.onerror = clearRef;
-    synth.speak(utterance);
-    return { ok: true };
+    return await playUtterance(synth, utterance, verify);
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Web speech failed';
     console.warn('[speech] web error:', msg);
@@ -174,7 +194,10 @@ async function speakWebAudio(text: string): Promise<SpeechResult> {
     audioBackoffUntil = 0;
     return { ok: true };
   } catch (err) {
-    if (err instanceof Error && err.name === 'AbortError') return { ok: false, error: err.message };
+    // A tap can immediately start playback after the browser blocks autoplay.
+    if (err instanceof Error && (err.name === 'AbortError' || err.name === 'NotAllowedError')) {
+      return { ok: false, error: err.message };
+    }
     audioBackoffUntil = Date.now() + AUDIO_BACKOFF_MS;
     const msg = err instanceof Error ? err.message : 'Neural audio playback failed';
     console.warn('[speech] neural audio failed, falling back:', msg);
@@ -212,7 +235,7 @@ export async function settleSpeechStop(waitMs = 150): Promise<void> {
   if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));
 }
 
-export async function speakJapanese(text: string, rate?: number): Promise<SpeechResult> {
+export async function speakJapanese(text: string, rate?: number, verify = false): Promise<SpeechResult> {
   const cleaned = text.trim();
   if (!cleaned) return { ok: false, error: 'Nothing to speak' };
   const spoken = formatSpokenJapanese(cleaned);
@@ -222,13 +245,22 @@ export async function speakJapanese(text: string, rate?: number): Promise<Speech
   if (Platform.OS === 'web') {
     const neural = await speakWebAudio(cleaned);
     if (neural.ok || id !== playbackId) return neural;
-    return speakWebSynthesis(spoken, resolvedRate, id);
+    return speakWebSynthesis(spoken, resolvedRate, id, verify);
   }
 
+  return speakNative(spoken, resolvedRate, id, verify);
+}
+
+async function speakNative(spoken: string, resolvedRate: number, id: number, verify: boolean): Promise<SpeechResult> {
   try {
     await Speech.stop();
     const voice = await pickNativeJapaneseVoice();
     if (id !== playbackId) return { ok: false, error: 'Playback cancelled' };
+    if (verify && !voice) return { ok: false, error: 'No Japanese voice' };
+    if (verify) return await awaitSpeechStart(finish => Speech.speak(spoken, {
+      language: 'ja-JP', rate: resolvedRate, voice,
+      onStart: () => finish(true), onError: () => finish(false), onStopped: () => finish(false),
+    }));
     Speech.speak(spoken, {
       language: 'ja-JP',
       rate: resolvedRate,

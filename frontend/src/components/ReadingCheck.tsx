@@ -13,10 +13,11 @@ interface Props {
   typing: boolean;
   onChangeTyping: (typing: boolean) => void;
   listen: () => void;
+  onTyped?: (value: string) => void;
   finish: (feedback: string | null) => void;
 }
 
-function useAttempt({ item, typing, onChangeTyping, finish }: Props) {
+function useAttempt({ item, typing, onChangeTyping, finish, onTyped }: Props) {
   const [value, setValue] = useState('');
   const [miss, setMiss] = useState('');
   const [dictating, setDictating] = useState(false);
@@ -35,6 +36,7 @@ function useAttempt({ item, typing, onChangeTyping, finish }: Props) {
   const check = () => {
     if (!value.trim()) return;
     if (dictating) return spoken([value.trim()]);
+    if (onTyped) return onTyped(value.trim());
     if (matchesTypedReading(item, value)) finish('Correct! Rate your recall.');
     else setMiss('Not quite. Listen for the sounds and try again.');
   };

@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions, type TextProps } from 'react-native';
 import { ArrowRight, ChevronDown, ChevronUp, Eye, EyeOff, Infinity as Unlimited, KeyRound, Play, RotateCcw } from 'lucide-react-native';
 import { FuriganaText, type FuriganaPart } from '../src/components/FuriganaText';
@@ -31,11 +32,20 @@ function useDecks() {
   })), [dataset]);
 }
 
+function useInitialChoice() {
+  const { writingQueue: { activePhase } } = useApp();
+  const params = useLocalSearchParams();
+  const initial = levels.find(([id]) => id === params.level)?.[0];
+  const fallback = activePhase === 'hiragana' || activePhase === 'katakana' ? 'n5' : activePhase;
+  const mode = modes.find(([id]) => id === params.mode)?.[0] ?? 'mixed';
+  return { level: initial ?? fallback, mode };
+}
+
 function usePractice(scroll: React.RefObject<ScrollView | null>) {
-  const { dataset, writingQueue: { activePhase } } = useApp();
+  const { dataset } = useApp();
   const decks = useDecks();
-  const [level, setLevel] = useState<Level>(activePhase === 'hiragana' || activePhase === 'katakana' ? 'n5' : activePhase);
-  const [mode, setMode] = useState<WritingMode>('mixed');
+  const [choice, setChoice] = useState(useInitialChoice());
+  const { mode, level } = choice;
   const [script, setScript] = useState<WritingScript>('kanji');
   const [prompt, setPrompt] = useState(() => decks.get(level)!(mode));
   const [written, setWritten] = useState(0);
@@ -49,7 +59,7 @@ function usePractice(scroll: React.RefObject<ScrollView | null>) {
   const complete = tally.complete + Number(finished && !revealed);
   const incomplete = tally.incomplete + Number(revealed);
   const load = (choice: WritingMode, target: Level) => {
-    setTally({ complete, incomplete }); setMode(choice); setLevel(target);
+    setTally({ complete, incomplete }); setChoice({ mode: choice, level: target });
     setPrompt(decks.get(target)!(choice, prompt)); setWritten(0); setRevealed(false);
     scroll.current?.scrollTo({ y: 0, animated: false });
   };
@@ -300,6 +310,12 @@ function Pad({ practice, size }: { practice: Practice; size: number }) {
 }
 
 export default function UnlimitedScreen() {
+  const { visit } = useLocalSearchParams<{ visit?: string }>();
+  return <UnlimitedPractice key={visit} />;
+}
+
+function UnlimitedPractice() {
+  const router = useRouter();
   const { settings, palette } = useApp();
   const { width, height } = useWindowDimensions();
   const scroll = useRef<ScrollView>(null);
@@ -314,7 +330,10 @@ export default function UnlimitedScreen() {
         <PromptCard practice={practice} split={split} />
         <Pad practice={practice} size={size} />
       </View>
-      <Text style={[s.score, { color: palette.inkMuted }]}>This session stays separate from daily reviews.</Text>
+      <Text style={[s.score, { color: palette.inkMuted }]}>Tracing and clues are ungraded.</Text>
+      <Button style={s.button} onPress={() => router.navigate({ pathname: '/practice', params: { section: 'words', level: practice.level } })}>
+        <Text style={[s.label, { color: palette.primary }]}>Back to Words &amp; sentences</Text>
+      </Button>
     </ScrollView>
   );
 }

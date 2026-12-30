@@ -3,29 +3,29 @@ import { Image, Platform, ScrollView, StyleSheet, Text, View, useWindowDimension
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ArrowRight, BookOpen, Brush, Check, ChevronRight, Infinity as Unlimited, Moon, Route, Sparkles, Sun,
+  ArrowRight, BookOpen, Brush, Check, ChevronRight, Headphones, Languages, Moon, RotateCcw, Route, SlidersHorizontal, Sparkles, Sun,
 } from 'lucide-react-native';
 import { Fade, Panorama, scenes } from '../src/components/Scenery';
 import { TopBar, pageFrame, skyText } from '../src/components/Navigation';
 import { ShinkaiPressable } from '../src/components/ShinkaiPressable';
 import { SyncBadge } from '../src/components/SyncBadge';
 import { useApp } from '../src/state/AppContext';
+import { useDaily } from '../src/hooks/useDaily';
+import { focusNames, missionLabels, scripts, type Mission, type MissionId } from '../src/engine/daily';
 import { dailyStory } from '../src/engine/stories';
 import type { PhaseProgress } from '../src/engine';
 import { cardShadowStyle, FONTS, PHASE_META, SCENERY } from '../src/theme/tokens';
 
-function Welcome() {
+function Welcome({ finished }: { finished: boolean }) {
   const { width } = useWindowDimensions();
-  const { palette, todayStats, events } = useApp();
+  const { palette, events } = useApp();
   const compact = width < 620;
   const Icon = palette.mode === 'dark' ? Moon : Sun;
   const date = new Date().toLocaleDateString('en', {
     weekday: compact ? 'short' : 'long', month: compact ? 'short' : 'long', day: 'numeric',
   });
-  const done = todayStats.wordsDone + todayStats.writingDone;
-  const total = todayStats.wordsTarget + todayStats.writingTarget;
-  const greeting = done >= total ? 'おつかれさま' : events.length ? 'おかえり' : 'ようこそ';
-  const english = done >= total ? 'All done for today!' : events.length ? 'Welcome back!' : 'Welcome to Japun!';
+  const greeting = finished ? 'おつかれさま' : events.length ? 'おかえり' : 'ようこそ';
+  const english = finished ? 'All done for today!' : events.length ? 'Welcome back!' : 'Welcome to Japun!';
   const size = compact ? Math.min(48, width * 0.52 / greeting.length) : Math.min(76, width / 13);
   return (
     <View style={[pageFrame, styles.welcome, compact && styles.tight]}>
@@ -41,98 +41,108 @@ function Welcome() {
   );
 }
 
-function Hero() {
+function Hero({ finished }: { finished: boolean }) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const height = Math.max(width < 620 ? 302 : 360, Math.min(550, Math.round(width * 0.34))) + insets.top;
+  const height = Math.max(width < 620 ? 275 : 340, Math.min(436, Math.round(width * 0.31))) + insets.top;
   return (
     <View style={{ minHeight: height, paddingTop: insets.top, overflow: 'hidden' }}>
       <Panorama height={height} />
       <TopBar current="index" />
-      <Welcome />
+      <Welcome finished={finished} />
     </View>
   );
 }
 
-type Activity = 'words' | 'writing';
+type Day = ReturnType<typeof useDaily>;
+const icons = { recognition: Languages, listening: Headphones, writing: Brush, mistakes: RotateCcw, vocabulary: BookOpen };
 
-function useActivity(kind: Activity) {
-  const { palette, wordsQueue, writingQueue, todayStats } = useApp();
-  const reading = kind === 'words';
-  const queue = reading ? wordsQueue : writingQueue;
-  const done = reading ? todayStats.wordsDone : todayStats.writingDone;
-  const target = reading ? todayStats.wordsTarget : todayStats.writingTarget;
-  const dark = palette.mode === 'dark';
-  const colors = SCENERY[kind];
-  return {
-    done, target, reading, finished: queue.queue.length === 0,
-    title: reading ? 'Daily words' : 'Daily writing',
-    due: queue.dueReviews.length, fresh: queue.newItems.length,
-    tint: dark ? palette.surface : colors.tint,
-    action: dark ? colors.dark : colors.action,
-    soft: dark ? palette.surfaceAlt : colors.soft,
-    ink: dark ? palette.bg : SCENERY.white,
-    Icon: reading ? BookOpen : Brush,
-  };
-}
-
-type ActivityInfo = ReturnType<typeof useActivity>;
-
-function StudyProgress({ info, compact }: { info: ActivityInfo; compact: boolean }) {
-  const { palette } = useApp();
-  const { width } = useWindowDimensions();
-  const { action, soft, finished, done, target, fresh, due } = info;
-  const progress = finished ? 1 : done / Math.max(target, 1);
-  return (
-    <View style={styles.meterBlock}>
-      <View style={styles.row}>
-        <View style={[styles.track, { backgroundColor: soft, width: width < 350 ? 91 : compact ? 112 : 164 }]}>
-          <View style={{ height: '100%', width: `${progress * 100}%`, backgroundColor: action }} />
-        </View>
-        <Text style={[styles.count, { color: palette.ink }]}>{done} / {target}</Text>
-      </View>
-      <Text style={[styles.due, { color: palette.inkMuted }]}>
-        {finished ? 'Completed for today' : `${fresh} new   ·   ${due} to review`}
-      </Text>
-    </View>
-  );
-}
-
-function PracticeButton({ info, compact }: { info: ActivityInfo; compact: boolean }) {
-  const { reading, done, finished, action, ink } = info;
-  const label = finished ? 'View recap' : done ? 'Continue' : reading ? 'Study words' : 'Start writing';
-  return (
-    <View style={[styles.cta, compact && styles.ctaSmall, { backgroundColor: action }]}>
-      <Text style={[styles.ctaLabel, { color: ink }]}>{label}</Text>
-      <ArrowRight size={18} color={ink} strokeWidth={2} />
-    </View>
-  );
-}
-
-function PracticeCard({ kind }: { kind: Activity }) {
-  const { width } = useWindowDimensions();
-  const { palette } = useApp();
-  const info = useActivity(kind);
-  const { tint, action, soft, Icon, title, finished } = info;
+function useStart() {
   const router = useRouter();
-  const compact = width < 495 || (width >= 760 && width < 995);
+  return (mission?: MissionId) => router.navigate({
+    pathname: '/daily-session', params: { mission: mission ?? '', visit: String(Date.now()) },
+  });
+}
+
+function MissionRow({ mission }: { mission: Mission }) {
+  const { palette: p } = useApp();
+  const { id, done, total } = mission;
+  const Icon = icons[id];
+  const start = useStart();
+  const complete = done === total;
+  const tint = complete ? p.success : p.primary;
   return (
-    <ShinkaiPressable
-      onPress={() => router.navigate(kind === 'words' ? '/words' : '/write')}
-      style={[styles.card, styles.practice, compact && styles.practiceSmall, width < 760 && styles.stacked,
-        cardShadowStyle(palette), { backgroundColor: tint, borderColor: palette.rimHighlight }]}
-    >
-      <Image source={scenes[kind]} style={styles.illustration} resizeMode="cover" />
-      <Fade color={tint} stops={compact ? [[0, 1], [42, 1], [57, 0.92], [78, 0]] : [[0, 1], [32, 1], [45, 0.88], [68, 0]]} />
-      <View style={styles.row}>
-        <View style={[styles.symbol, compact && styles.symbolSmall, { backgroundColor: soft }]}>
-          {finished ? <Check size={21} color={action} /> : <Icon size={compact ? 19 : 23} color={action} />}
-        </View>
-        <Text style={[styles.name, compact && styles.nameSmall, { color: palette.ink }]}>{title}</Text>
+    <ShinkaiPressable disabled={complete} onPress={() => start(id)}
+      accessibilityLabel={`${missionLabels[id]}, ${done} of ${total} complete`}
+      style={[styles.row, styles.mission, { borderColor: p.border }]}>
+      <View style={[styles.symbol, { backgroundColor: complete ? p.successSoft : p.primarySoft }]}>
+        <Icon size={20} color={tint} />
       </View>
-      <StudyProgress info={info} compact={compact} />
-      <PracticeButton info={info} compact={compact} />
+      <Text style={[styles.ctaLabel, { flex: 1, color: p.ink }]}>{missionLabels[id]}</Text>
+      <Text style={[styles.count, { color: tint }]}>{done} / {total}</Text>
+      {complete ? <Check size={18} color={tint} /> : <ChevronRight size={18} color={tint} />}
     </ShinkaiPressable>
+  );
+}
+
+function SessionSummary({ day }: { day: Day }) {
+  const { palette: p, wordsQueue } = useApp();
+  const { width } = useWindowDimensions();
+  const { plan, done, total } = day;
+  const start = useStart();
+  const router = useRouter();
+  const title = plan ? scripts[plan.script] : PHASE_META[wordsQueue.activePhase].label;
+  const mode = plan ? focusNames[plan.focus] : 'Original goals';
+  const caption = total ? `${mode}  ·  ${done} / ${total} complete` : 'No prompts due today';
+  const action = done < total ? (done || day.retries ? 'Resume' : 'Start daily session') : 'Open practice';
+  return (
+    <View style={[styles.card, styles.summary, width < 790 && styles.stacked, { backgroundColor: p.surface }, cardShadowStyle(p)]}>
+      <Image source={scenes.words} style={styles.illustration} resizeMode="cover" />
+      <Fade color={p.surface} stops={[[0, 1], [44, 1], [70, 0.92], [97, 0]]} />
+      <View style={{ gap: 6 }}>
+        <Text accessibilityRole="header" style={[styles.name, { color: p.ink }]}>{title}</Text>
+        <Text style={[styles.due, { color: p.ink }]}>{caption}</Text>
+        {!!day.retries && <Text style={[styles.link, { color: p.accent }]}>{day.retries} to retry</Text>}
+        <View style={[styles.track, { backgroundColor: p.surfaceAlt }]}>
+          <View style={{ height: '100%', width: `${100 * done / (total || 1)}%`, backgroundColor: p.primary }} />
+        </View>
+      </View>
+      <ShinkaiPressable style={[styles.cta, { backgroundColor: p.primary }]}
+        onPress={() => done < total ? start() : router.navigate('/practice')}>
+        <Text style={[styles.ctaLabel, { color: p.primaryInk }]}>{action}</Text>
+        <ArrowRight size={18} color={p.primaryInk} />
+      </ShinkaiPressable>
+    </View>
+  );
+}
+
+function MissionList({ day }: { day: Day }) {
+  const { palette: p } = useApp();
+  const { width } = useWindowDimensions();
+  const router = useRouter();
+  const { plan, missions } = day;
+  const words = missions.find(m => m.id === 'vocabulary')?.total ?? 0;
+  const hint = !plan ? 'Your previous goals are active. Choose a focus to add listening.'
+    : plan.vocabulary > words ? 'Newly learned kana unlock words for tomorrow’s missions.'
+    : !missions.length ? 'Adjust your goals or practice freely.' : '';
+  return (
+    <View style={[styles.card, styles.list, width < 790 && styles.stacked, cardShadowStyle(p), { backgroundColor: p.surface }]}>
+      <View style={[styles.row, { justifyContent: 'space-between', flexWrap: 'wrap' }]}>
+        <Text accessibilityRole="header" style={[styles.title, { color: p.ink, fontSize: width < 370 ? 18 : 22 }]}>Daily missions</Text>
+        <ShinkaiPressable onPress={() => router.navigate('/settings')} style={styles.more}>
+          <SlidersHorizontal size={16} color={p.primary} />
+          <Text style={[styles.link, { color: p.primary }]}>{plan ? 'Edit goals' : 'Choose focus'}</Text>
+        </ShinkaiPressable>
+      </View>
+      {missions.map(m => <MissionRow key={m.id} mission={m} />)}
+      {!!hint && <Text style={[styles.note, { color: p.inkMuted }]}>{hint}</Text>}
+      {!!plan && day.familiar > words && <ShinkaiPressable style={styles.more} onPress={() => router.navigate({
+        pathname: '/practice', params: { section: 'familiar', script: plan.script, visit: String(Date.now()) },
+      })}>
+        <Text style={[styles.link, { color: p.primary }]}>Practice familiar words now</Text>
+        <ArrowRight size={16} color={p.primary} />
+      </ShinkaiPressable>}
+    </View>
   );
 }
 
@@ -176,7 +186,7 @@ function LearningPath() {
       { backgroundColor: palette.surface }, cardShadowStyle(palette)]}>
       <View style={styles.row}>
         <Route size={22} color={palette.primary} />
-        <Text accessibilityRole="header" style={[styles.title, { color: palette.ink }]}>Learning path</Text>
+        <Text accessibilityRole="header" style={[styles.title, { color: palette.ink }]}>Reading path</Text>
       </View>
       <View style={styles.stations}>
         <View style={[styles.rail, { top: width < 590 ? 16 : 22, backgroundColor: palette.border }]} />
@@ -222,24 +232,6 @@ function StoryCard() {
   );
 }
 
-function UnlimitedWritingCard() {
-  const { palette: p } = useApp();
-  const router = useRouter();
-  return (
-    <ShinkaiPressable onPress={() => router.navigate('/unlimited')}
-      style={[styles.row, styles.unlimited, cardShadowStyle(p), { backgroundColor: p.surface }]}>
-      <View style={[styles.symbol, { backgroundColor: p.primarySoft }]}>
-        <Unlimited size={24} color={p.primary} />
-      </View>
-      <View style={{ flex: 1 }}>
-        <Text style={[styles.title, { color: p.ink }]}>Unlimited writing</Text>
-        <Text style={[styles.due, { color: p.inkMuted }]}>Write random words or fill in the blanks.</Text>
-      </View>
-      <ArrowRight size={21} color={p.primary} />
-    </ShinkaiPressable>
-  );
-}
-
 function SyncStatus() {
   const { palette, syncState, syncMessage, syncNow } = useApp();
   const router = useRouter();
@@ -254,21 +246,21 @@ function SyncStatus() {
 
 export default function TodayScreen() {
   const { width } = useWindowDimensions();
-  const compact = width < 760;
+  const compact = width < 790;
+  const day = useDaily();
   return (
     <ScrollView style={styles.scroll} contentContainerStyle={styles.page}
       role={Platform.OS === 'web' ? 'main' : undefined}>
-      <Hero />
+      <Hero finished={day.total > 0 && day.done === day.total} />
       <View style={[pageFrame, styles.body, compact && styles.compactBody]}>
         <View style={compact ? styles.stack : styles.columns}>
-          <PracticeCard kind="words" />
-          <PracticeCard kind="writing" />
+          <SessionSummary day={day} />
+          <MissionList day={day} />
         </View>
         <View style={width < 940 ? styles.stack : styles.columns}>
           <LearningPath />
           <StoryCard />
         </View>
-        <UnlimitedWritingCard />
         <SyncStatus />
       </View>
     </ScrollView>
@@ -292,19 +284,17 @@ const styles = StyleSheet.create({
   stacked: { flexBasis: 'auto' },
   columns: { flexDirection: 'row', gap: 24 },
   card: { borderRadius: 22, overflow: 'hidden' },
-  practice: { flexGrow: 1, flexBasis: 0, alignItems: 'flex-start', gap: 20, padding: 28, minHeight: 230 },
-  practiceSmall: { gap: 12, padding: 18, minHeight: 188 },
+  summary: { flexGrow: 1, flexBasis: 0, alignItems: 'flex-start', justifyContent: 'center', gap: 20, padding: 22, minHeight: 218 },
+  list: { flexGrow: 1, flexBasis: 0, paddingHorizontal: 16, paddingVertical: 10 },
+  mission: { borderTopWidth: 1, minHeight: 58, paddingVertical: 6 },
+  note: { fontFamily: FONTS.sansMedium, fontSize: 14, lineHeight: 20, marginVertical: 6 },
   illustration: { position: 'absolute', top: 0, right: 0, width: '72%', height: '100%' },
-  symbol: { width: 42, height: 42, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  symbolSmall: { width: 35, height: 35 },
-  name: { fontFamily: FONTS.serifBold, fontSize: 27, lineHeight: 36, letterSpacing: -0.6 },
-  nameSmall: { fontSize: 21, lineHeight: 30 },
-  meterBlock: { gap: 3 },
-  track: { height: 7, borderRadius: 5, overflow: 'hidden' },
+  symbol: { width: 38, height: 38, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  name: { fontFamily: FONTS.serifBold, fontSize: 27, lineHeight: 36 },
+  track: { height: 7, width: '100%', marginTop: 6, borderRadius: 5, overflow: 'hidden' },
   count: { fontFamily: FONTS.sansBold, fontSize: 15, lineHeight: 21, fontVariant: ['tabular-nums'] },
   due: { fontFamily: FONTS.sansMedium, fontSize: 15, lineHeight: 22 },
   cta: { flexDirection: 'row', gap: 16, alignItems: 'center', borderRadius: 26, minHeight: 47, paddingHorizontal: 23 },
-  ctaSmall: { gap: 10, minHeight: 43, paddingHorizontal: 17 },
   ctaLabel: { fontFamily: FONTS.sansBold, fontSize: 16, lineHeight: 22 },
   path: { flexGrow: 1.86, flexBasis: 0, paddingHorizontal: 26, paddingTop: 22, paddingBottom: 6, gap: 19 },
   pathSmall: { paddingHorizontal: 14, paddingTop: 16, gap: 13 },
@@ -327,5 +317,4 @@ const styles = StyleSheet.create({
   storySmall: { fontSize: 21, lineHeight: 28 },
   storyCopy: { ...skyText, fontFamily: FONTS.sansBold, fontSize: 15, lineHeight: 24 },
   status: { alignItems: 'center' },
-  unlimited: { padding: 18, borderRadius: 22, gap: 14 },
 });

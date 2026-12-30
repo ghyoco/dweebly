@@ -22,7 +22,10 @@ import { AppProvider, useApp } from '../src/state/AppContext';
 import { KATAWARE_DARK, TENKI_LIGHT, type ThemePalette } from '../src/theme/tokens';
 
 const ROUTE_TITLES: Record<string, string> = {
-  index: 'Today — Japun',
+  index: 'Daily — Japun',
+  'daily-session': 'Daily session — Japun',
+  practice: 'Practice — Japun',
+  progress: 'Progress — Japun',
   kana: 'Kana practice — Japun',
   'kana-table': 'Kana tables — Japun',
   extra: 'Story quiz — Japun',

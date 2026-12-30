@@ -1,6 +1,6 @@
 import type { Rating, ReviewEvent, ReviewMode } from './types.ts';
 
-const VALID_MODES = new Set<ReviewMode>(['recognition', 'writing']);
+const VALID_MODES = new Set<ReviewMode>(['recognition', 'listening', 'writing']);
 const VALID_RATINGS = new Set<Rating>([1, 2, 3, 4]);
 const MAX_PUSH_EVENTS = 500;
 const MAX_STRING_LEN = 128;
@@ -42,7 +42,7 @@ function validateMetaFields(obj: Record<string, unknown>, index: number): {
   const rating = obj.rating as Rating;
   const durationMs = obj.durationMs ?? obj.duration_ms;
   if (!VALID_MODES.has(mode)) {
-    throw new Error(`events[${index}].mode must be "recognition" or "writing"`);
+    throw new Error(`events[${index}].mode must be "recognition", "listening" or "writing"`);
   }
   if (!VALID_RATINGS.has(rating)) {
     throw new Error(`events[${index}].rating must be 1, 2, 3, or 4`);

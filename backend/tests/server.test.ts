@@ -10,6 +10,8 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
+import { once } from 'node:events';
+import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -96,6 +98,52 @@ function buildSilentWav(seconds: number) {
 }
 
 describe('Ubuntu sync server', () => {
+  it('protects preferences and disables the endpoint on tokenless servers', async () => {
+    const open = await startTestServer();
+    const auth = await startTestServer('secret');
+    const url = '/sync/preferences';
+    const request = { method: 'POST', body: '{}' };
+    assert.equal((await fetch(open.baseUrl + url, request)).status, 404);
+    assert.equal((await fetch(auth.baseUrl + url, request)).status, 401);
+    const headers = { Authorization: 'Bearer secret' };
+    assert.equal((await fetch(auth.baseUrl + url, { ...request, headers })).status, 400);
+  });
+
+  it('merges offline bookmarks and mix-ups without overwriting newer goals or leaking device settings', async () => {
+    const { baseUrl } = await startTestServer('secret');
+    const sync = async (body: object) => {
+      const res = await fetch(baseUrl + '/sync/preferences', {
+        method: 'POST', headers: { Authorization: 'Bearer secret' }, body: JSON.stringify(body),
+      });
+      assert.equal(res.status, 200);
+      return res.json();
+    };
+    const first = { id: '1760000000000-a', mode: 'listening', pair: 'あい' };
+    const second = { id: '1760000000000-b', mode: 'recognition', pair: 'めぬ' };
+    const base = { dailyPlan: null, dailyNewLimit: 5, dailyReviewLimit: 8, goalsChangedAt: 3 };
+    const original = { ...base, bookmarkChanges: { a: 12, b: 14 }, kanaMixups: [first] };
+    assert.deepEqual(await sync({ ...original, syncToken: 'private', theme: 'dark' }), original);
+    const other = { ...base, goalsChangedAt: 1, dailyNewLimit: 6, bookmarkChanges: { a: -15, c: 22 }, kanaMixups: [second] };
+    const expected = { ...base, bookmarkChanges: { a: -15, b: 14, c: 22 }, kanaMixups: [first, second] };
+    assert.deepEqual(await sync(other), expected);
+    assert.deepEqual(await sync(original), expected);
+  });
+
+  it('preserves listening in opt-in pulls and lets older readers pass listening-only ranges', async () => {
+    const { baseUrl } = await startTestServer();
+    const batch = [
+      sampleEvent('old', 'hiragana-001'),
+      { ...sampleEvent('new', 'combo:きゃ'), mode: 'listening' },
+    ];
+    const push = await fetch(`${baseUrl}/sync/push`, { method: 'POST', body: JSON.stringify({ events: batch }) });
+    assert.equal(push.status, 200);
+    const pull = async (query: string) => (await fetch(`${baseUrl}/sync/pull?${query}`)).json();
+    assert.deepEqual(await pull('since_seq=1'), { latestSeq: 2, events: [], hasMore: false });
+    const page = await pull('listening=1&since_seq=0') as { events: StoredReviewEvent[] };
+    assert.deepEqual(page.events, batch.map((event, i) => ({ ...event, seq: i + 1 })));
+    const health = await (await fetch(`${baseUrl}/health`)).json() as { listening: boolean };
+    assert.equal(health.listening, true);
+  });
   it('serves /health, /dataset/web, HEAD, security headers, and strict CORS', async () => {
     const { baseUrl, handle } = await startTestServer('', undefined, undefined, {
       allowedOrigins: ['https://trusted.example'],
@@ -533,7 +581,7 @@ describe('Ubuntu sync server', () => {
   });
 
   it('hardens /stt against invalid formats, oversized uploads, duration bombs, rate limits, and queue overflow', async () => {
-    const { baseUrl } = await startTestServer('', undefined, undefined, {
+    const { baseUrl, handle } = await startTestServer('', undefined, undefined, {
       sttRateLimit: { windowMs: 60_000, maxRequests: 6 },
       sttMaxQueue: 1,
     });
@@ -562,15 +610,23 @@ describe('Ubuntu sync server', () => {
     assert.equal(longRes.status, 200);
     assert.deepEqual(await longRes.json(), { text: '', alternatives: [], noSpeech: true });
 
-    // Queue saturation returns 503 + Retry-After: 5
-    const [q1, q2] = await Promise.all([
-      fetch(`${baseUrl}/stt?mode=kana`, { method: 'POST', body: buildSilentWav(1) }),
-      fetch(`${baseUrl}/stt?mode=kana`, { method: 'POST', body: buildSilentWav(1) }),
-    ]);
-    const statuses = [q1.status, q2.status].sort((a, b) => a - b);
-    assert.deepEqual(statuses, [200, 503]);
-    const busyRes = q1.status === 503 ? q1 : q2;
-    assert.equal(busyRes.headers.get('retry-after'), '5');
+    // Hold the first upload open until the server responds to the second.
+    const accepted = once(handle.server, 'request');
+    const upload = request(baseUrl + '/stt?mode=kana', { method: 'POST' });
+    const response = once(upload, 'response');
+    const wav = buildSilentWav(1);
+    upload.write(wav.subarray(0, 44));
+    await accepted;
+    try {
+      const busy = await fetch(baseUrl + '/stt?mode=kana', { method: 'POST', body: wav });
+      assert.equal(busy.status, 503);
+      assert.equal(busy.headers.get('retry-after'), '5');
+    } finally {
+      upload.end(wav.subarray(44));
+    }
+    const [done] = await response;
+    done.resume();
+    assert.equal(done.statusCode, 200);
 
     // Rate limit triggers 429 after 6 requests from same IP
     const r6 = await fetch(`${baseUrl}/stt`, { method: 'POST', body: Buffer.alloc(10) });

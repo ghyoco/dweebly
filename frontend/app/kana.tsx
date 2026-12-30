@@ -7,7 +7,8 @@ import {
 import { speakJapanese, stopSpeech } from '../src/audio/speech';
 import { KanaCue } from '../src/components/KanaCue';
 import { KanaScriptTabs } from '../src/components/KanaScriptTabs';
-import { KanaQuiz } from '../src/components/KanaQuiz';
+import { PracticeSession } from '../src/components/PracticeSession';
+import { practiceItems } from '../src/engine/practice';
 import { ShinkaiPressable as Button } from '../src/components/ShinkaiPressable';
 import { KumihimoCordBar } from '../src/components/ShinkaiMotifs';
 import { mnemonicFor, type KanaScript } from '../src/engine/kana';
@@ -71,7 +72,7 @@ function Lesson({ plan, start, comparing }: { plan: KanaPlan; start: Launch; com
     <View style={[s.panel, { backgroundColor: p.surface }, cardShadowStyle(p)]}>
       <Text accessibilityRole="header" style={[s.heading, { color: p.ink }]}>{heading}</Text>
       <Text style={[s.copy, { color: p.inkMuted }]}>
-        {complete ? 'Keep practicing with a shuffled review.' : 'Tap a kana to listen. Then type its sound in romaji.'}
+        {complete ? 'Keep practicing with a shuffled review.' : 'Tap a kana to listen. Then say or type its reading.'}
       </Text>
       {items.map(item => <MemoryRow key={item.id} item={item} />)}
       <Button style={[s.cta, { backgroundColor: p.primary }]}
@@ -101,7 +102,7 @@ function Progress({ plan }: { plan: KanaPlan }) {
       {!!progress.count && <Text style={[s.label, { color: p.ink }]}>
         {progress.accuracy}% recalled  ·  {(progress.averageMs / 1000).toFixed(1)}s per answer
       </Text>}
-      <Text style={[s.copy, { color: p.inkMuted }]}>Kana quizzes count toward your daily Words reviews.</Text>
+      <Text style={[s.copy, { color: p.inkMuted }]}>Matching answers count toward daily missions.</Text>
     </>
   );
 }
@@ -148,6 +149,18 @@ function Drills({ plan, start, compare, comparing }: {
   );
 }
 
+function LessonRound({ round, close }: { round: KanaRound; close: () => void }) {
+  const { dataset } = useApp();
+  const titles = { lesson: 'Recall quiz', review: 'Review', pairs: 'Lookalikes', speed: 'Speed round', words: 'Read words' };
+  const items = practiceItems(dataset.items);
+  const cards = round.cards.map(card => ({
+    item: 'id' in card ? card : items.find(i => i.id === 'word:' + card.surface)!,
+    mode: 'recognition' as const,
+  }));
+  return <PracticeSession cards={cards} title={titles[round.mode]} goalMs={round.goalMs}
+    onClose={close} />;
+}
+
 function KanaPractice({ script }: { script: KanaScript }) {
   const { dataset, cardStates, events, settings } = useApp();
   const [round, setRound] = useState<KanaRound>();
@@ -155,8 +168,7 @@ function KanaPractice({ script }: { script: KanaScript }) {
   const { width } = useWindowDimensions();
   const [now, setNow] = useState(Date.now);
   useFocusEffect(useCallback(() => { setNow(Date.now()); return stopSpeech; }, []));
-  if (round) return <KanaQuiz round={round} symbols={dataset.items.filter(item => item.script === script)}
-    close={() => { setNow(Date.now()); setRound(undefined); }} />;
+  if (round) return <LessonRound round={round} close={() => { setNow(Date.now()); setRound(undefined); }} />;
   const plan = kanaPlan(dataset.items, script, cardStates, events, settings.kanaMixups, now);
   const start = (mode: KanaMode) => {
     stopSpeech();

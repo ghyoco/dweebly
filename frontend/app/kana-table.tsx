@@ -14,7 +14,7 @@ import { cardShadowStyle, FONTS } from '../src/theme/tokens';
 type Section = keyof ReturnType<typeof kanaTables>;
 type Controls = { show: boolean; select: (tile: KanaTile) => void };
 
-function TableHeader({ script, show, toggle }: { script: KanaScript; show: boolean; toggle: () => void }) {
+function TableHeader({ script, group, show, toggle }: { script: KanaScript; group: Section; show: boolean; toggle: () => void }) {
   const { palette: p } = useApp();
   const router = useRouter();
   const Icon = show ? Eye : EyeOff;
@@ -22,7 +22,7 @@ function TableHeader({ script, show, toggle }: { script: KanaScript; show: boole
     <>
       <View style={s.toolbar}>
         <Text accessibilityRole="header" style={[s.title, { color: p.ink }]}>Kana table</Text>
-        <Button style={s.action} onPress={() => router.navigate({ pathname: '/kana', params: { script } })}>
+        <Button style={s.action} onPress={() => router.navigate({ pathname: '/practice', params: { script, group: group.toLowerCase() } })}>
           <Text style={[s.label, { color: p.primary }]}>Practice</Text>
           <ArrowRight color={p.primary} size={18} />
         </Button>
@@ -170,7 +170,7 @@ export default function KanaTableScreen() {
   const visible = wide ? Object.keys(tables) as Section[] : [section];
   return (
     <ScrollView contentContainerStyle={[s.page, !wide && s.narrow]}>
-      <TableHeader script={active} show={show} toggle={() => setShow(!show)} />
+      <TableHeader script={active} group={section} show={show} toggle={() => setShow(!show)} />
       {!wide && <SectionTabs active={section} change={setSection} />}
       {wide && <Text style={[s.copy, { color: p.inkMuted }]}>Select a kana to check its reading and hear it aloud.</Text>}
       <View style={wide && s.columns}>

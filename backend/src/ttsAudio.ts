@@ -99,6 +99,14 @@ function loadAllowedTtsTexts(datasetWebPath: string): ReadonlySet<string> {
   if (!existsSync(datasetWebPath)) return allowed;
   try {
     const bundle = JSON.parse(readFileSync(datasetWebPath, 'utf8')) as Partial<WebDatasetBundle>;
+    if (bundle.items?.length) {
+      // The trainer generates these sounds and introductory words outside the core curriculum.
+      for (const [bases, endings] of [['きしちにひみりぎじびぴ', 'ゃゅょ'], ['キシチニヒミリギジビピ', 'ャュョ']] as const) {
+        for (const base of bases) for (const end of endings) allowed.add(base + end);
+      }
+      const words = 'あい あお いい いえ うえ おい あう いか あか あき いく かお ここ きく おか エイ アイ イエイ オウム イカ カキ エコ ココア キク コイ カイ カカオ';
+      for (const word of words.split(' ')) allowed.add(word);
+    }
     for (const item of bundle.items ?? []) {
       for (const candidate of [item.surface, item.reading, item.exampleJp]) {
         const trimmed = typeof candidate === 'string' ? candidate.trim() : '';

@@ -41,10 +41,27 @@ function NextSteps({ words }: { words: boolean }) {
   );
 }
 
-export function PracticeRecap({ activity }: { activity: 'words' | 'writing' }) {
+type Round = { count: number; onClose: () => void; closeLabel?: string; onRepeat?: () => void };
+
+function RoundActions({ round }: { round: Round }) {
+  const { palette } = useApp();
+  return (
+    <View style={styles.actions}>
+      {round.onRepeat && <ShinkaiPressable onPress={round.onRepeat}
+        style={[styles.action, { backgroundColor: palette.primary }]}>
+        <Text style={[styles.label, { color: palette.primaryInk }]}>Another round</Text>
+      </ShinkaiPressable>}
+      <ShinkaiPressable onPress={round.onClose} style={styles.action}>
+        <Text style={[styles.label, { color: palette.primary }]}>{round.closeLabel ?? 'Back to practice'}</Text>
+      </ShinkaiPressable>
+    </View>
+  );
+}
+
+export function PracticeRecap({ activity, round }: { activity: 'words' | 'writing'; round?: Round }) {
   const { palette, todayStats, streak } = useApp();
   const words = activity === 'words';
-  const count = words ? todayStats.wordsDone : todayStats.writingDone;
+  const count = round?.count ?? (words ? todayStats.wordsDone : todayStats.writingDone);
   return (
     <ScrollView role="main" contentContainerStyle={styles.page}>
       <View style={[styles.postcard, { backgroundColor: palette.surface }, cardShadowStyle(palette)]}>
@@ -52,12 +69,12 @@ export function PracticeRecap({ activity }: { activity: 'words' | 'writing' }) {
         <View style={styles.copy}>
           <Text lang="ja" style={[styles.greeting, { color: palette.primary }]}>おつかれさま</Text>
           <Text accessibilityRole="header" style={[styles.title, { color: palette.ink }]}>
-            Today’s {activity} complete
+            {round ? 'Writing round complete' : `Today’s ${activity} complete`}
           </Text>
           <Text style={[styles.text, { color: palette.inkMuted }]}>
             {count} {count === 1 ? 'card' : 'cards'} practiced · {streak.current} day streak
           </Text>
-          <NextSteps words={words} />
+          {round ? <RoundActions round={round} /> : <NextSteps words={words} />}
         </View>
       </View>
     </ScrollView>

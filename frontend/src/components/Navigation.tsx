@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
-  BookOpen, Brush, Check, Flame, House, Languages, LibraryBig, Settings, Sparkles, X,
+  ChartNoAxesColumn, Check, Flame, House, Languages, LibraryBig, Settings, X,
 } from 'lucide-react-native';
 import Svg, { Path } from 'react-native-svg';
 import { localDay } from '../engine';
@@ -11,13 +11,18 @@ import { FONTS, SCENERY as sky } from '../theme/tokens';
 import { ShinkaiPressable } from './ShinkaiPressable';
 
 const pages = [
-  { route: 'index', href: '/', name: 'Today', Icon: House },
-  { route: 'kana', href: '/kana', name: 'Kana', Icon: Languages },
-  { route: 'words', href: '/words', name: 'Words', Icon: BookOpen },
-  { route: 'write', href: '/write', name: 'Writing', Icon: Brush },
+  { route: 'index', href: '/', name: 'Daily', Icon: House },
+  { route: 'practice', href: '/practice', name: 'Practice', Icon: Languages },
   { route: 'library', href: '/library', name: 'Library', Icon: LibraryBig },
-  { route: 'extra', href: '/extra', name: 'Story quiz', Icon: Sparkles },
+  { route: 'progress', href: '/progress', name: 'Progress', Icon: ChartNoAxesColumn },
+  { route: 'settings', href: '/settings', name: 'Settings', Icon: Settings },
 ] as const;
+
+function activeTab(current: string) {
+  if (current === 'daily-session') return 'index';
+  if (current === 'kana-table') return 'library';
+  return ['kana', 'extra', 'words', 'write', 'unlimited'].includes(current) ? 'practice' : current;
+}
 
 export const NAV_WIDTH = 880;
 export const pageFrame = {
@@ -42,8 +47,7 @@ function PageLink({ page, current, mobile, compact }: {
 }) {
   const { palette } = useApp();
   const router = useRouter();
-  const active = current === page.route || (current === 'unlimited' && page.route === 'write')
-    || (current === 'kana-table' && page.route === 'kana');
+  const active = activeTab(current) === page.route;
   const color = mobile ? (active ? palette.primary : palette.inkMuted) : sky.white;
   return (
     <ShinkaiPressable
@@ -54,7 +58,7 @@ function PageLink({ page, current, mobile, compact }: {
     >
       {!compact && <page.Icon color={color} size={mobile ? 21 : 18} strokeWidth={active ? 2.3 : 1.8} />}
       <Text style={[mobile ? styles.mobileLabel : styles.linkLabel, { color }]}>
-        {mobile && page.route === 'extra' ? 'Quiz' : page.name}
+        {page.name}
       </Text>
       {active && <View style={[styles.underline, mobile && styles.overline, { backgroundColor: color }]} />}
     </ShinkaiPressable>
@@ -101,7 +105,7 @@ function StreakDetails({ close }: { close: () => void }) {
           </View>
           <StudyWeek />
           <Text style={[styles.copy, { color: palette.ink }]}>
-            {streak.reviewedToday ? 'You practiced today!' : 'Rate a word or finish a writing card to count today.'}
+            {streak.reviewedToday ? 'You practiced today!' : 'Complete a graded prompt to count today.'}
           </Text>
           <Text style={[styles.copy, { color: palette.inkMuted }]}>
             Best streak · {streak.longest} {streak.longest === 1 ? 'day' : 'days'}
@@ -112,9 +116,8 @@ function StreakDetails({ close }: { close: () => void }) {
   );
 }
 
-function Utilities({ current }: { current: string }) {
+function Utilities() {
   const { streak } = useApp();
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   return (
     <View style={styles.utilities}>
@@ -125,13 +128,6 @@ function Utilities({ current }: { current: string }) {
       >
         <Flame size={20} color={sky.fire} fill={sky.fire} />
         <Text style={styles.streakText}>{streak.current} {streak.current === 1 ? 'day' : 'days'}</Text>
-      </ShinkaiPressable>
-      <ShinkaiPressable
-        style={[styles.close, current === 'settings' && styles.active]}
-        accessibilityLabel="Settings"
-        onPress={() => router.navigate('/settings')}
-      >
-        <Settings size={23} color={sky.white} strokeWidth={1.9} />
       </ShinkaiPressable>
       {open && <StreakDetails close={() => setOpen(false)} />}
     </View>
@@ -150,7 +146,7 @@ export function TopBar({ current }: { current: string }) {
           ))}
         </View>
       )}
-      <Utilities current={current} />
+      <Utilities />
     </View>
   );
 }
@@ -189,7 +185,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 13, minHeight: 39, borderWidth: 1, borderColor: sky.rim, borderRadius: 30 },
   streakText: { ...skyText, fontFamily: FONTS.sansBold, fontSize: 15 },
   close: { alignItems: 'center', justifyContent: 'center', width: 44, height: 44, borderRadius: 24 },
-  active: { backgroundColor: sky.window, borderWidth: 1, borderColor: sky.rim },
   backdrop: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 14 },
   panel: { paddingHorizontal: 20, paddingBottom: 26, borderRadius: 22, maxWidth: 384, width: '100%', gap: 8 },
   week: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 14 },

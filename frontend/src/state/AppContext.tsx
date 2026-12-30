@@ -16,6 +16,7 @@ import {
 import { setSttAuthToken } from '../audio/recognition';
 import { parseAndValidateBackup, serializeBackup } from '../storage/backup';
 import { getBundledDataset } from '../storage/dataset';
+import { patchSettings } from '../storage/preferences';
 import { storageAdapter } from '../storage/storage';
 import { syncWithServer, type SyncSummary } from '../storage/syncClient';
 import {
@@ -36,6 +37,7 @@ export interface TodayStats {
 
 export interface AppContextValue {
   ready: boolean;
+  studyDate: Date;
   palette: ThemePalette;
   dataset: DatasetBundle;
   settings: UserSettings;
@@ -315,7 +317,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
   );
 
   const updateSettings = useCallback(async (patch: Partial<UserSettings>): Promise<UserSettings> => {
-    const next: UserSettings = { ...settingsRef.current, ...patch };
+    const next = patchSettings(settingsRef.current, patch);
     settingsRef.current = next;
     await storageAdapter.saveSettings(next);
     setSttAuthToken(next.syncToken, next.syncUrl);
@@ -347,13 +349,13 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       setSyncState('syncing');
       setSyncMessage('Syncing…');
       try {
-        const res = await syncWithServer(storageAdapter, current);
+        const res = await syncWithServer(storageAdapter, current, () => settingsRef.current);
         settingsRef.current = res.updatedSettings;
         setSettings(res.updatedSettings);
         setEvents(res.allEvents);
         setClockMs(Date.now());
         setSyncState('ok');
-        setSyncMessage(`+${res.summary.pulled} / ↑${res.summary.pushed}`);
+        setSyncMessage(res.summary.deferred ? 'Update server to sync listening' : `+${res.summary.pulled} / ↑${res.summary.pushed}`);
         return res.summary;
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Sync failed';
@@ -390,6 +392,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
   const value = useMemo<AppContextValue>(
     () => ({
       ready,
+      studyDate: now,
       palette,
       dataset,
       settings,
@@ -419,6 +422,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       markItemKnown,
       markPhaseKnown,
       masteredChars,
+      now,
       palette,
       ready,
       recordReview,

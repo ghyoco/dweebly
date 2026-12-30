@@ -39,6 +39,7 @@ export function openSyncDb(dbPath: string): DatabaseSync {
   const db = new DatabaseSync(dbPath);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;');
   db.exec(`
+    CREATE TABLE IF NOT EXISTS study_preferences (id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS review_events (
       seq INTEGER PRIMARY KEY AUTOINCREMENT,
       event_id TEXT UNIQUE NOT NULL,
@@ -117,16 +118,16 @@ function mapEventRow(row: RawEventRow): StoredReviewEvent {
   };
 }
 
-export function pullReviewEvents(db: DatabaseSync, sinceSeq: number, limit = 1000): PullResult {
+export function pullReviewEvents(db: DatabaseSync, sinceSeq: number, limit = 1000, listening = true): PullResult {
   const rows = db
     .prepare(`
       SELECT seq, event_id, item_id, mode, rating, duration_ms, reviewed_at, device_id, skipped_known
       FROM review_events
-      WHERE seq > ?
+      WHERE seq > ? AND (? = 1 OR mode <> 'listening')
       ORDER BY seq ASC
       LIMIT ?
     `)
-    .all(sinceSeq, limit + 1) as unknown as RawEventRow[];
+    .all(sinceSeq, Number(listening), limit + 1) as unknown as RawEventRow[];
   const hasMore = rows.length > limit;
   const page = hasMore ? rows.slice(0, limit) : rows;
   return {

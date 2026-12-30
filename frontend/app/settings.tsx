@@ -18,6 +18,9 @@ import {
   CometDivider,
   ShinkaiAmbientWash,
 } from '../src/components/ShinkaiMotifs';
+import {
+  firstPlan, focusNames, missionLabels, preset, scripts, skills, type DailyPlan, type Focus,
+} from '../src/engine/daily';
 import { scenes } from '../src/components/Scenery';
 import { ShinkaiPressable } from '../src/components/ShinkaiPressable';
 import { testSyncConnection, validateSyncUrl } from '../src/storage/syncClient';
@@ -375,6 +378,7 @@ function StepperRow({
   min,
   max,
   step,
+  editable,
   onChange,
   palette,
 }: {
@@ -384,15 +388,17 @@ function StepperRow({
   min: number;
   max: number;
   step: number;
+  editable?: boolean;
   onChange: (next: number) => void;
   palette: ThemePalette;
 }): React.JSX.Element {
+  const stack = useWindowDimensions().width < 350 && editable;
   const atMin = value <= min;
   const atMax = value >= max;
 
   return (
-    <View style={styles.row}>
-      <View style={styles.rowText}>
+    <View style={stack ? { gap: 6 } : styles.row}>
+      <View style={stack ? undefined : styles.rowText}>
         <Text style={[styles.rowLabel, { color: palette.ink }]}>{label}</Text>
         <Text style={[styles.rowHint, { color: palette.inkMuted }]}>{hint}</Text>
       </View>
@@ -408,7 +414,14 @@ function StepperRow({
         >
           <Text style={[styles.stepBtnText, { color: palette.ink }]}>−</Text>
         </ShinkaiPressable>
-        <Text style={[styles.stepVal, { color: palette.ink }]}>{value}</Text>
+        {editable ? (
+          <TextInput accessibilityLabel={label + ' target'} keyboardType="number-pad" inputMode="numeric"
+            selectTextOnFocus maxLength={3} value={String(value)}
+            onChangeText={text => {
+              if (/^\d*$/.test(text)) onChange(Math.max(min, Math.min(max, Number(text))));
+            }}
+            style={[styles.stepVal, { color: palette.ink, width: 44, minWidth: 0, minHeight: 44, backgroundColor: palette.bg, borderRadius: 8 }]} />
+        ) : <Text style={[styles.stepVal, { color: palette.ink }]}>{value}</Text>}
         <ShinkaiPressable
           disabled={atMax}
           onPress={() => onChange(Math.min(max, value + step))}
@@ -463,6 +476,78 @@ function SwitchRow({
   );
 }
 
+function GoalOptions<T extends string>({ choices, value, onSelect }: {
+  choices: Record<T, string>; value?: T; onSelect: (key: T) => void;
+}) {
+  const { palette: p } = useApp();
+  return (
+    <View style={[styles.segmentRow, { flexWrap: 'wrap' }]}>
+      {(Object.keys(choices) as T[]).map(id => {
+        const selected = id === value;
+        return (
+          <ShinkaiPressable key={id} onPress={() => onSelect(id)} accessibilityState={{ selected }}
+            style={[styles.segmentBtn, { flexBasis: 114, backgroundColor: selected ? p.primary : p.bg,
+              borderColor: selected ? p.primary : p.border }]}>
+            <Text style={[styles.segmentText, { color: selected ? p.primaryInk : p.ink }]}>{choices[id]}</Text>
+          </ShinkaiPressable>
+        );
+      })}
+    </View>
+  );
+}
+
+const targetHints = {
+  recognition: 'Read kana in romaji',
+  listening: 'Match sounds to kana',
+  writing: 'Draw from memory',
+  vocabulary: 'Words using familiar kana',
+  mistakes: 'Previous misses in active skills',
+};
+
+function Targets({ plan, save }: { plan: DailyPlan; save: (value: DailyPlan) => void }) {
+  const { palette } = useApp();
+  const total = plan.recognition + plan.listening + plan.writing;
+  const focus = plan.focus;
+  const breakdown = skills.map(id => plan[id] + ' ' + missionLabels[id].toLowerCase()).join(' · ');
+  const fields = [...(focus === 'custom' ? skills : []), 'mistakes', 'vocabulary'] as const;
+  return (
+    <>
+      <GoalOptions choices={scripts} value={plan.script} onSelect={script => save({ ...plan, script })} />
+      {focus !== 'custom' && <StepperRow editable label="Daily kana" hint={breakdown}
+        value={total} min={1} max={100} step={1} palette={palette}
+        onChange={n => save({ ...plan, ...preset(focus, n) })} />}
+      {fields.map(id => (
+        <StepperRow key={id} editable label={missionLabels[id]} hint={targetHints[id]}
+          value={plan[id]} min={0} max={100} step={1} palette={palette}
+          onChange={value => save({ ...plan, [id]: value })} />
+      ))}
+    </>
+  );
+}
+
+function DailyFocus({ plan, save }: { plan?: DailyPlan; save: (value?: DailyPlan) => void }) {
+  const { palette: p } = useApp();
+  const choose = (focus: Focus) => {
+    const base = plan ?? firstPlan;
+    const count = Math.min(100, base.recognition + base.listening + base.writing) || 10;
+    save(focus === 'custom' ? { ...base, focus } : { ...base, ...preset(focus, count) });
+  };
+  return (
+    <View style={[styles.card, { backgroundColor: p.surface }, cardShadowStyle(p)]}>
+      <Text {...headingProps(2)} style={[styles.sectionTitle, { color: p.ink }]}>Daily focus</Text>
+      <Text style={[styles.rowHint, { color: p.inkMuted }]}>
+        {plan ? 'Changes save immediately. Set any custom target to zero to turn it off.'
+          : 'Your original study limits are active. Choose a focus to switch to kana missions.'}
+      </Text>
+      <GoalOptions choices={focusNames} value={plan?.focus} onSelect={choose} />
+      {!!plan && <Targets plan={plan} save={save} />}
+      {!!plan && <ShinkaiPressable onPress={() => save()} style={{ minHeight: 44, justifyContent: 'center' }}>
+        <Text style={[styles.segmentText, { color: p.primary }]}>Use original Words and Writing goals</Text>
+      </ShinkaiPressable>}
+    </View>
+  );
+}
+
 function DailyLimitsSection({
   settings,
   palette,
@@ -475,7 +560,10 @@ function DailyLimitsSection({
   return (
     <View style={[styles.card, { backgroundColor: palette.surface }, cardShadowStyle(palette)]}>
       <Text {...headingProps(2)} style={[styles.sectionTitle, { color: palette.ink }]}>
-        Daily study limits
+        Original Words and Writing limits
+      </Text>
+      <Text style={[styles.rowHint, { color: palette.inkMuted }]}>
+        These limits apply to the original Words and Writing queues. Kana missions use the targets above.
       </Text>
       <StepperRow
         label="New items per day"
@@ -646,6 +734,10 @@ function SyncSection({
         </Text>
       </ShinkaiPressable>
 
+      <Text style={[styles.metaCaption, { color: palette.inkMuted }]}>
+        A token-protected server also syncs daily goals, bookmarks and kana mix-ups. The latest goal edit wins.
+        Practice selections and device preferences stay local.
+      </Text>
       {feedback ? <FeedbackBox feedback={feedback} palette={palette} /> : null}
     </View>
   );
@@ -886,7 +978,9 @@ export default function SettingsScreen(): React.JSX.Element {
         res
           ? {
               tone: 'success',
-              text: `${connectedPrefix} Pushed ${res.pushed}, pulled ${res.pulled}.`,
+              text: `${connectedPrefix} Pushed ${res.pushed}, pulled ${res.pulled}.`
+                + (res.preferences ? ' Goals, bookmarks and mix-ups synced.' : ' Goals, bookmarks and mix-ups remain local.')
+                + (res.deferred ? ` Update the server to sync ${res.deferred} listening reviews.` : ''),
             }
           : {
               tone: 'danger',
@@ -959,6 +1053,7 @@ export default function SettingsScreen(): React.JSX.Element {
         <Text {...headingProps(1)} style={[styles.heading, { color: palette.ink }]}>
           Settings
         </Text>
+        <DailyFocus plan={settings.dailyPlan} save={dailyPlan => patchSettings({ dailyPlan })} />
         <AppearanceSection
           settings={settings}
           palette={palette}

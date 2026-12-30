@@ -1,7 +1,7 @@
 import { cardKey, type CardState } from './fsrs';
 import { kanaWords, lookalikesFor, type KanaScript, type KanaWord } from './kana';
 import { matchesTypedReading } from './reading';
-import type { LearningItem, Rating, ReviewEvent } from './types';
+import type { LearningItem, Rating, ReviewEvent, StoredMixup } from './types';
 
 export type KanaPrompt = LearningItem | KanaWord;
 export type KanaMode = 'lesson' | 'review' | 'pairs' | 'speed' | 'words';
@@ -46,16 +46,17 @@ export function kanaRating(result: KanaResult): Rating {
   return result.ms > 5000 ? 2 : 3;
 }
 
-function frequentPair(mixups: readonly string[], byGlyph: Map<string, LearningItem>) {
+function frequentPair(mixups: readonly StoredMixup[], byGlyph: Map<string, LearningItem>) {
   const counts = new Map<string, number>();
-  for (const pair of mixups) {
+  for (const entry of mixups) {
+    const pair = typeof entry === 'string' ? entry : entry.pair;
     const key = [...pair].sort().join('');
     if (byGlyph.has(key[0]) && byGlyph.has(key[1])) counts.set(key, (counts.get(key) ?? 0) + 1);
   }
   return [...counts].sort((a, b) => b[1] - a[1])[0];
 }
 
-function pairedSymbols(symbols: LearningItem[], states: ReadonlyMap<string, CardState>, mixups: readonly string[]) {
+function pairedSymbols(symbols: LearningItem[], states: ReadonlyMap<string, CardState>, mixups: readonly StoredMixup[]) {
   const byGlyph = new Map(symbols.map(item => [item.surface, item]));
   const topPair = frequentPair(mixups, byGlyph);
   const lastReview = (item: LearningItem) => {
@@ -82,7 +83,7 @@ function pairedSymbols(symbols: LearningItem[], states: ReadonlyMap<string, Card
   return { pairs: [...selected].map(glyph => byGlyph.get(glyph)!), topPair };
 }
 
-function practiceProgress(symbols: LearningItem[], events: readonly ReviewEvent[]) {
+export function practiceProgress(symbols: LearningItem[], events: readonly ReviewEvent[]) {
   const ids = new Set(symbols.map(item => item.id));
   const reviews = events.filter(e => e.mode === 'recognition' && !e.skippedKnown && ids.has(e.itemId));
   const progress = stats(reviews);
@@ -94,7 +95,7 @@ function practiceProgress(symbols: LearningItem[], events: readonly ReviewEvent[
 }
 
 export function kanaPlan(items: readonly LearningItem[], script: KanaScript, states: ReadonlyMap<string, CardState>,
-  events: readonly ReviewEvent[], mixups: readonly string[] = [], now = Date.now()) {
+  events: readonly ReviewEvent[], mixups: readonly StoredMixup[] = [], now = Date.now()) {
   const symbols = items.filter(item => item.script === script).sort((a, b) => a.orderIndex - b.orderIndex);
   const state = (item: LearningItem) => states.get(cardKey(item.id, 'recognition'));
   const studied = symbols.filter(state);

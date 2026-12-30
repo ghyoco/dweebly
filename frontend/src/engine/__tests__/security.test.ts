@@ -11,6 +11,7 @@ import {
   type UserSettings,
 } from '../../storage/types';
 import { MAX_BACKUP_BYTES, parseAndValidateBackup, serializeBackup } from '../../storage/backup';
+import { patchSettings, sharedPreferences } from '../../storage/preferences';
 import { syncWithServer } from '../../storage/syncClient';
 import type { ReviewEvent } from '../types';
 
@@ -228,6 +229,29 @@ describe('Backup export redaction & import validation', () => {
 });
 
 describe('syncWithServer pagination, chunking & validation', () => {
+  it('leaves listening pending on older servers and syncs other events immediately', async () => {
+    const settings = { ...buildDefaultSettings(), syncUrl: 'https://sync.example.com' };
+    const listening = makeEvent({ mode: 'listening', eventId: 'listen' });
+    const adapter = createMemoryAdapter([listening, makeEvent()], settings);
+    const origFetch = globalThis.fetch;
+    let supported = false;
+    globalThis.fetch = async (url, init) => {
+      if (String(url).endsWith('/health')) return Response.json({ ok: true, listening: supported });
+      if (String(url).includes('/sync/pull')) return Response.json({ latestSeq: 1, events: [] });
+      const { events } = JSON.parse(String(init?.body)) as { events: ReviewEvent[] };
+      assert.deepEqual(events.map(e => e.mode), [supported ? 'listening' : 'recognition']);
+      return Response.json({ accepted: 1 });
+    };
+    try {
+      assert.equal((await syncWithServer(adapter, settings)).summary.deferred, 1);
+      assert.deepEqual(await adapter.getUnsyncedEvents(), [listening]);
+      supported = true;
+      assert.equal((await syncWithServer(adapter, settings)).summary.deferred, 0);
+      assert.deepEqual(await adapter.getUnsyncedEvents(), []);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
   it('chunks pushes <= 500 events and follows paginated pulls while validating events', async () => {
     const initialEvents = Array.from({ length: 505 }, (_, i) =>
       makeEvent({ eventId: `local-${i}`, itemId: 'hira-a' }),
@@ -280,8 +304,8 @@ describe('syncWithServer pagination, chunking & validation', () => {
       const res = await syncWithServer(adapter, settings);
       assert.deepEqual(pushSizes, [500, 5]);
       assert.deepEqual(pullUrls, [
-        'https://sync.example.com/sync/pull?since_seq=0',
-        'https://sync.example.com/sync/pull?since_seq=506',
+        'https://sync.example.com/sync/pull?listening=1&since_seq=0',
+        'https://sync.example.com/sync/pull?listening=1&since_seq=506',
       ]);
       assert.equal(res.summary.pushed, 505);
       assert.equal(res.summary.pulled, 2);
@@ -315,6 +339,46 @@ describe('syncWithServer pagination, chunking & validation', () => {
       await assert.rejects(() => syncWithServer(adapter, settings), /Invalid pulled event/);
     } finally {
       globalThis.fetch = origFetch;
+    }
+  });
+});
+
+describe('study preference sync', () => {
+  it('shares only learning preferences and preserves offline bookmark removals', () => {
+    const initial = { ...buildDefaultSettings(), savedItems: ['abc'], kanaMixups: ['めぬ'], syncToken: 'secret' };
+    const edited = patchSettings(initial, { savedItems: ['xyz'], dailyReviewLimit: 40 }, 1000);
+    const prefs = sharedPreferences(edited);
+    assert.equal(prefs.goalsChangedAt, 1000);
+    assert.deepEqual(prefs.bookmarkChanges, { abc: -1000, xyz: 1000 });
+    assert.equal(prefs.kanaMixups[0].mode, 'recognition');
+    assert.equal(sharedPreferences(edited).kanaMixups[0].id, prefs.kanaMixups[0].id);
+    assert.deepEqual(Object.keys(prefs).sort(), [
+      'bookmarkChanges', 'dailyNewLimit', 'dailyPlan', 'dailyReviewLimit', 'goalsChangedAt', 'kanaMixups',
+    ]);
+  });
+
+  it('requires both the preference capability and a token, and ignores unrelated response fields', async () => {
+    const orig = globalThis.fetch;
+    const settings = { ...buildDefaultSettings(), syncUrl: 'https://sync.example.com', syncToken: '' };
+    const adapter = createMemoryAdapter([], settings);
+    let posts = 0;
+    globalThis.fetch = async (input, init) => {
+      if (String(input).includes('/sync/pull?')) return Response.json({ events: [], latestSeq: 0, preferences: true });
+      assert.equal(String(input), settings.syncUrl + '/sync/preferences');
+      posts++;
+      return Response.json({ ...JSON.parse(String(init?.body)), dailyReviewLimit: 53, theme: 'dark', syncToken: 'bad' });
+    };
+    try {
+      const anonymous = await syncWithServer(adapter, settings);
+      assert.equal(anonymous.summary.preferences, false);
+      assert.equal(posts, 0);
+      const auth = await syncWithServer(adapter, { ...settings, syncToken: 'secret' });
+      assert.equal(posts, 1);
+      assert.equal(auth.updatedSettings.dailyReviewLimit, 53);
+      assert.equal(auth.updatedSettings.syncToken, 'secret');
+      assert.equal(auth.updatedSettings.theme, 'system');
+    } finally {
+      globalThis.fetch = orig;
     }
   });
 });

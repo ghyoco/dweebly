@@ -78,7 +78,7 @@ const hints: Readonly<Record<string, string>> = {
   ハ: 'Two legs spring apart as someone laughs, “ha!”',
   ヒ: 'A chair with a high back and a short armrest. Sit and giggle “hee!”',
   フ: 'One sharp gust of wind blows down from the top. “Fu!”',
-  ヘ: 'A hill has the same peak as hiragana へ. Call “he” from the top.',
+  ヘ: 'A helmet has a pointed peak. Hear “he” at the start of helmet.',
   ホ: 'Two hooves kick out from the base of a tall cross. “Ho!”',
   マ: 'The short stroke is a mouth opening wide to call “ma!”',
   ミ: 'Three sloping strings on a harp play the note mi.',

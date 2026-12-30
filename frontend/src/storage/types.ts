@@ -1,3 +1,6 @@
+import type { Mixup, StoredMixup } from '../engine/types';
+import { readSelection, type PracticeSelection } from '../engine/selection';
+import { firstPlan, focusNames, scripts, type DailyPlan } from '../engine/daily';
 import type { CharacterStrokes, LearningItem, Rating, ReviewEvent, ReviewMode } from '../engine';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
@@ -6,6 +9,8 @@ export type DarkSceneId = 'kataware' | 'tokoyo';
 export type ShinkaiSceneId = LightSceneId | DarkSceneId;
 
 export interface UserSettings {
+  dailyPlan?: DailyPlan;
+  savedItems?: string[];
   dailyNewLimit: number;
   dailyReviewLimit: number;
   theme: ThemePreference;
@@ -18,10 +23,14 @@ export interface UserSettings {
   quizModeDefault: boolean;
   showFurigana: boolean;
   storyScores?: Record<string, number>;
-  kanaMixups?: string[];
+  kanaMixups?: StoredMixup[];
+  practiceSelection?: PracticeSelection;
+  goalsChangedAt?: number;
+  bookmarkChanges?: Record<string, number>;
   syncUrl: string;
   syncToken: string;
   deviceId: string;
+  syncVersion?: 2;
   lastSyncedSeq: number;
   lastSyncedAt: string | null;
 }
@@ -123,7 +132,7 @@ function isBoundedNonEmptyString(value: unknown, maxLen = MAX_EVENT_STR_LEN): va
 }
 
 function isValidMode(value: unknown): value is ReviewMode {
-  return value === 'recognition' || value === 'writing';
+  return value === 'recognition' || value === 'listening' || value === 'writing';
 }
 
 function isValidRating(value: unknown): value is Rating {
@@ -191,8 +200,25 @@ function sanitizeStoryScores(raw: unknown): Record<string, number> | undefined {
   return count > 0 ? clean : undefined;
 }
 
+function readPlan(value: unknown): DailyPlan | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const plan = value as DailyPlan;
+  if (typeof plan.focus !== 'string' || !Object.prototype.hasOwnProperty.call(focusNames, plan.focus)) return undefined;
+  if (typeof plan.script !== 'string' || !Object.prototype.hasOwnProperty.call(scripts, plan.script)) return undefined;
+  return {
+    script: plan.script,
+    focus: plan.focus,
+    recognition: clampInt(plan.recognition, 0, 100, 0),
+    listening: clampInt(plan.listening, 0, 100, 0),
+    writing: clampInt(plan.writing, 0, 100, 0),
+    mistakes: clampInt(plan.mistakes, 0, 100, 0),
+    vocabulary: clampInt(plan.vocabulary, 0, 100, 0),
+  };
+}
+
 export function buildDefaultSettings(): UserSettings {
   return {
+    dailyPlan: firstPlan,
     dailyNewLimit: 8,
     dailyReviewLimit: 25,
     theme: 'system',
@@ -207,6 +233,7 @@ export function buildDefaultSettings(): UserSettings {
     syncUrl: '',
     syncToken: '',
     deviceId: createDeviceId(),
+    syncVersion: 2,
     lastSyncedSeq: 0,
     lastSyncedAt: null,
   };
@@ -217,10 +244,7 @@ export function mergeWithDefaults(partial: Partial<UserSettings> | null): UserSe
   if (!partial || typeof partial !== 'object' || Array.isArray(partial)) return defaults;
   const raw = partial as Record<string, unknown>;
   const storyScores = sanitizeStoryScores(raw.storyScores);
-  const kanaMixups = Array.isArray(raw.kanaMixups)
-    ? raw.kanaMixups.slice(-MAX_KANA_MIXUPS).filter((pair): pair is string =>
-      typeof pair === 'string' && /^(?:[ぁ-ん]{2}|[ァ-ン]{2})$/.test(pair) && pair[0] !== pair[1])
-    : [];
+  const kanaMixups = readMixups(raw.kanaMixups);
   const lastSyncedSeq =
     typeof raw.lastSyncedSeq === 'number' && Number.isSafeInteger(raw.lastSyncedSeq) && raw.lastSyncedSeq >= 0
       ? raw.lastSyncedSeq
@@ -231,6 +255,13 @@ export function mergeWithDefaults(partial: Partial<UserSettings> | null): UserSe
       : null;
 
   return {
+    dailyPlan: readPlan(raw.dailyPlan),
+    practiceSelection: readSelection(raw.practiceSelection),
+    goalsChangedAt: clampInt(raw.goalsChangedAt, 0, MAX_REVIEW_MS, 0),
+    bookmarkChanges: readBookmarks(raw.bookmarkChanges),
+    savedItems: Array.isArray(raw.savedItems)
+      ? [...new Set(raw.savedItems.filter((id): id is string => isBoundedNonEmptyString(id)))].slice(0, 2000)
+      : [],
     dailyNewLimit: clampInt(raw.dailyNewLimit, 1, 40, defaults.dailyNewLimit),
     dailyReviewLimit: clampInt(raw.dailyReviewLimit, 5, 150, defaults.dailyReviewLimit),
     theme: isThemePreference(raw.theme) ? raw.theme : defaults.theme,
@@ -247,7 +278,40 @@ export function mergeWithDefaults(partial: Partial<UserSettings> | null): UserSe
     syncUrl: tryValidateSyncUrl(raw.syncUrl),
     syncToken: typeof raw.syncToken === 'string' && raw.syncToken.length <= 512 ? raw.syncToken.trim() : '',
     deviceId: isBoundedNonEmptyString(raw.deviceId) ? raw.deviceId.trim() : defaults.deviceId,
-    lastSyncedSeq,
+    // Legacy sync cursors may have passed listening events hidden from older clients.
+    syncVersion: 2,
+    lastSyncedSeq: raw.syncVersion === 2 ? lastSyncedSeq : 0,
     lastSyncedAt,
   };
+}
+
+export function addMixup(settings: UserSettings, pair: string, skill: ReviewMode) {
+  const mode = skill === 'listening' ? 'listening' : 'recognition';
+  const entry: Mixup = { pair, mode, id: Date.now() + '-' + randomToken() };
+  return { kanaMixups: [...(settings.kanaMixups ?? []), entry].slice(-MAX_KANA_MIXUPS) };
+}
+
+function validPair(value: unknown): value is string {
+  return typeof value === 'string' && /^(?:[ぁ-ん]{2}|[ァ-ン]{2})$/.test(value) && value[0] !== value[1];
+}
+
+function readMixups(raw: unknown): StoredMixup[] {
+  if (!Array.isArray(raw)) return [];
+  const entries: StoredMixup[] = [];
+  for (const value of raw.slice(-MAX_KANA_MIXUPS)) {
+    if (validPair(value)) entries.push(value);
+    else if (value && typeof value === 'object') {
+      const { pair, mode, id } = value;
+      if (validPair(pair) && (mode === 'listening' || mode === 'recognition') &&
+        typeof id === 'string' && /^[0-9]{13}-[a-zA-Z0-9-]{1,60}$/.test(id)) entries.push({ pair, mode, id });
+    }
+  }
+  return entries;
+}
+
+function readBookmarks(value: unknown) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const entries = Object.entries(value).filter(([id, at]) => !FORBIDDEN_KEYS.has(id) &&
+    /^[a-zA-Z0-9_-]{1,128}$/.test(id) && Number.isSafeInteger(at) && at !== 0 && Math.abs(at) <= MAX_REVIEW_MS);
+  return Object.fromEntries(entries.slice(0, 2000)) as Record<string, number>;
 }

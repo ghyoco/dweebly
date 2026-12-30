@@ -1,3 +1,4 @@
+import { applyPreferences, sharedPreferences } from './preferences';
 import type { ReviewEvent } from '../engine';
 import {
   validateReviewEvent,
@@ -11,15 +12,18 @@ export { validateSyncUrl };
 export interface HealthResponse {
   ok: boolean;
   eventsCount?: number;
+  listening?: boolean;
   datasetItems?: number;
   datasetStrokes?: number;
 }
 
 export interface SyncSummary {
   pushed: number;
+  deferred: number;
   pulled: number;
   latestSeq: number;
   syncedAt: string;
+  preferences: boolean;
 }
 
 interface PushResponse {
@@ -33,6 +37,7 @@ interface ValidatedPullPage {
   pageMaxSeq: number | null;
   latestSeq: number;
   hasMore: boolean;
+  preferences: boolean;
 }
 
 const SYNC_TIMEOUT_MS = 15_000;
@@ -87,7 +92,7 @@ function parsePullPage(raw: unknown): ValidatedPullPage {
     events.push(valid);
     if (pageMaxSeq === null || seq > pageMaxSeq) pageMaxSeq = seq;
   }
-  return { events, pageMaxSeq, latestSeq: rec.latestSeq, hasMore: rec.hasMore === true };
+  return { events, pageMaxSeq, latestSeq: rec.latestSeq, hasMore: rec.hasMore === true, preferences: rec.preferences === true };
 }
 
 export async function testSyncConnection(
@@ -109,8 +114,11 @@ async function pushUnsyncedBatches(
   base: string,
   syncToken: string,
   adapter: StorageAdapter,
-): Promise<number> {
-  const unsynced = await adapter.getUnsyncedEvents();
+) {
+  const pending = await adapter.getUnsyncedEvents();
+  const supported = !pending.some(e => e.mode === 'listening')
+    || (await testSyncConnection(base, syncToken)).listening;
+  const unsynced = supported ? pending : pending.filter(e => e.mode !== 'listening');
   let pushed = 0;
   for (let offset = 0; offset < unsynced.length; offset += PUSH_BATCH_SIZE) {
     const batch = unsynced.slice(offset, offset + PUSH_BATCH_SIZE);
@@ -124,7 +132,7 @@ async function pushUnsyncedBatches(
     pushed += typeof pushData.accepted === 'number' && Number.isFinite(pushData.accepted) ? pushData.accepted : 0;
     await adapter.markEventsSynced(batch.map((e) => e.eventId));
   }
-  return pushed;
+  return { pushed, deferred: pending.length - unsynced.length };
 }
 
 async function pullAllPages(
@@ -132,11 +140,11 @@ async function pullAllPages(
   syncToken: string,
   sinceSeq: number,
   adapter: StorageAdapter,
-): Promise<{ pulled: number; latestSeq: number }> {
+): Promise<{ pulled: number; latestSeq: number; preferences: boolean }> {
   let cursor = Number.isSafeInteger(sinceSeq) && sinceSeq >= 0 ? sinceSeq : 0;
   let pulled = 0;
   for (let page = 0; page < MAX_PULL_PAGES; page += 1) {
-    const pullRes = await fetchWithTimeout(`${base}/sync/pull?since_seq=${cursor}`, {
+    const pullRes = await fetchWithTimeout(`${base}/sync/pull?listening=1&since_seq=${cursor}`, {
       method: 'GET',
       headers: buildHeaders(syncToken),
     });
@@ -144,45 +152,47 @@ async function pullAllPages(
     const data = parsePullPage(await pullRes.json());
     pulled += await adapter.saveEvents(data.events);
     if (!data.hasMore) {
-      return { pulled, latestSeq: Math.max(cursor, data.latestSeq) };
+      return { pulled, latestSeq: Math.max(cursor, data.latestSeq), preferences: data.preferences };
     }
     if (data.pageMaxSeq === null || data.pageMaxSeq <= cursor) {
-      return { pulled, latestSeq: cursor };
+      return { pulled, latestSeq: cursor, preferences: false };
     }
     cursor = data.pageMaxSeq;
   }
-  return { pulled, latestSeq: cursor };
+  return { pulled, latestSeq: cursor, preferences: false };
+}
+
+async function syncPreferences(base: string, settings: UserSettings) {
+  const result = await fetchWithTimeout(base + '/sync/preferences', {
+    method: 'POST', headers: buildHeaders(settings.syncToken, true), redirect: 'error',
+    body: JSON.stringify(sharedPreferences(settings)),
+  });
+  if (!result.ok) throw new Error(`Preference sync failed (${result.status})`);
+  return applyPreferences(settings, await result.json());
 }
 
 export async function syncWithServer(
   adapter: StorageAdapter,
   settings: UserSettings,
+  current: () => UserSettings = () => settings,
 ): Promise<{ summary: SyncSummary; updatedSettings: UserSettings; allEvents: ReviewEvent[] }> {
   const base = validateSyncUrl(settings.syncUrl);
-  const pushed = await pushUnsyncedBatches(base, settings.syncToken, adapter);
-  const { pulled, latestSeq } = await pullAllPages(
-    base,
-    settings.syncToken,
-    settings.lastSyncedSeq,
-    adapter,
-  );
+  const { pushed, deferred } = await pushUnsyncedBatches(base, settings.syncToken, adapter);
+  const page = await pullAllPages(base, settings.syncToken, settings.lastSyncedSeq, adapter);
+  const preferences = page.preferences && !!settings.syncToken.trim();
+  const merged = preferences ? await syncPreferences(base, settings) : settings;
   const syncedAt = new Date().toISOString();
-  const updatedSettings: UserSettings = {
-    ...settings,
-    lastSyncedSeq: Math.max(settings.lastSyncedSeq, latestSeq),
-    lastSyncedAt: syncedAt,
+  // A local change during a request wins until the next sync can merge it.
+  const latest = current();
+  if (latest.syncUrl !== settings.syncUrl || latest.syncToken !== settings.syncToken) {
+    throw new Error('Sync server changed during sync');
+  }
+  const edits = Object.entries(latest).filter(([k, value]) => settings[k as keyof UserSettings] !== value);
+  const updatedSettings = {
+    ...merged, ...Object.fromEntries(edits), lastSyncedSeq: page.latestSeq, lastSyncedAt: syncedAt,
   };
   await adapter.saveSettings(updatedSettings);
   const allEvents = await adapter.getAllEvents();
-
-  return {
-    summary: {
-      pushed,
-      pulled,
-      latestSeq: updatedSettings.lastSyncedSeq,
-      syncedAt,
-    },
-    updatedSettings,
-    allEvents,
-  };
+  const summary = { pushed, deferred, pulled: page.pulled, latestSeq: page.latestSeq, syncedAt, preferences };
+  return { summary, updatedSettings, allEvents };
 }

@@ -299,17 +299,19 @@ export function computePhaseProgress(
 }
 
 function countTodayUsage(
+  items: readonly LearningItem[],
   states: ReadonlyMap<string, CardState>,
   mode: ReviewMode,
   now: Date,
 ) {
   const today = localDay(now);
+  const eligible = new Set(items.map(item => item.id));
   const retries = new Set<string>();
   let introducedToday = 0;
   let reviewSlotsUsed = 0;
   let completedToday = 0;
   for (const st of states.values()) {
-    if (st.mode !== mode || st.knownSkipped || !st.lastReviewedAt) continue;
+    if (st.mode !== mode || st.knownSkipped || !st.lastReviewedAt || !eligible.has(st.itemId)) continue;
     if (localDay(new Date(st.lastReviewedAt)) !== today) continue;
     const isNew = st.firstReviewedAt && localDay(new Date(st.firstReviewedAt)) === today;
     if (isNew) introducedToday++;
@@ -368,7 +370,7 @@ export function buildDailyQueue(
 ): DailyQueue {
   const phaseProgress = computePhaseProgress(items, states, mode, config.phaseUnlockThreshold ?? 0.85);
   const unlockedSet = new Set(phaseProgress.filter((p) => p.unlocked).map((p) => p.phase));
-  const { introducedToday, reviewSlotsUsed, completedToday, retries } = countTodayUsage(states, mode, now);
+  const { introducedToday, reviewSlotsUsed, completedToday, retries } = countTodayUsage(items, states, mode, now);
   const remainingNewToday = Math.max(0, (config.dailyNewLimit ?? 8) - introducedToday);
   const remainingReviewsToday = Math.max(0, (config.dailyReviewLimit ?? 25) - reviewSlotsUsed);
   const dueCandidates = dueItems(items, states, mode, retries, now);

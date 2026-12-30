@@ -9,6 +9,7 @@ import {
   pullReviewEvents,
   readDatasetStats,
 } from './db.ts';
+import { syncPreferences } from './preferences.ts';
 import { HttpError } from './httpError.ts';
 import {
   createFailureLimiter,
@@ -55,6 +56,7 @@ const KNOWN_ROUTE_METHODS: Record<string, readonly string[]> = {
   '/health': ['GET', 'HEAD'],
   '/dataset/web': ['GET', 'HEAD'],
   '/sync/push': ['POST'],
+  '/sync/preferences': ['POST'],
   '/sync/pull': ['GET'],
   '/audio': ['GET', 'HEAD'],
   '/stt/status': ['GET'],
@@ -138,6 +140,7 @@ function handleHealth(req: IncomingMessage, res: ServerResponse, db: DatabaseSyn
   const body = JSON.stringify({
     ok: true,
     eventsCount: countEvents(db),
+    listening: true,
     datasetItems: stats.datasetItems,
     datasetStrokes: stats.datasetStrokes,
   });
@@ -182,7 +185,7 @@ async function handleSyncPush(req: IncomingMessage, res: ServerResponse, db: Dat
   sendJson(res, 200, insertReviewEvents(db, events));
 }
 
-function handleSyncPull(url: URL, res: ServerResponse, db: DatabaseSync): void {
+function handleSyncPull(url: URL, res: ServerResponse, db: DatabaseSync, authenticated: boolean): void {
   let sinceSeq: number;
   let limit: number;
   try {
@@ -192,7 +195,8 @@ function handleSyncPull(url: URL, res: ServerResponse, db: DatabaseSync): void {
     sendJson(res, 400, { error: err instanceof Error ? err.message : 'Invalid query' });
     return;
   }
-  sendJson(res, 200, pullReviewEvents(db, sinceSeq, limit));
+  const page = pullReviewEvents(db, sinceSeq, limit, url.searchParams.get('listening') === '1');
+  sendJson(res, 200, authenticated && url.searchParams.has('listening') ? { ...page, preferences: true } : page);
 }
 
 function isApiPath(pathname: string): boolean {
@@ -295,7 +299,11 @@ async function dispatchRoute(
   if (url.pathname === '/health') return handleHealth(req, res, db, config);
   if (url.pathname === '/dataset/web') return handleDatasetWeb(req, res, config.datasetWebPath);
   if (url.pathname === '/sync/push') return handleSyncPush(req, res, db);
-  if (url.pathname === '/sync/pull') return handleSyncPull(url, res, db);
+  if (url.pathname === '/sync/pull') return handleSyncPull(url, res, db, !!token);
+  if (url.pathname === '/sync/preferences' && token) {
+    const prefs = syncPreferences(db, await readJsonBody(req));
+    return sendJson(res, 200, prefs, { 'Cache-Control': 'no-store' });
+  }
   if (url.pathname === '/audio') return tts.handleRequest(req, res, url);
   if (url.pathname === '/stt/status') {
     const auth = resolveSttStatusAuth(req, res, token, authLimiter, trustProxy);
