@@ -13,6 +13,7 @@ export interface HealthResponse {
   ok: boolean;
   eventsCount?: number;
   listening?: boolean;
+  speaking?: boolean;
   datasetItems?: number;
   datasetStrokes?: number;
 }
@@ -112,13 +113,15 @@ export async function testSyncConnection(
 
 async function pushUnsyncedBatches(
   base: string,
-  syncToken: string,
+  settings: UserSettings,
   adapter: StorageAdapter,
 ) {
+  const { syncToken, dailyPlan } = settings;
   const pending = await adapter.getUnsyncedEvents();
-  const supported = !pending.some(e => e.mode === 'listening')
-    || (await testSyncConnection(base, syncToken)).listening;
-  const unsynced = supported ? pending : pending.filter(e => e.mode !== 'listening');
+  const checkModes = dailyPlan?.speaking || pending.some(e => e.mode === 'listening' || e.mode === 'speaking');
+  const health = checkModes ? await testSyncConnection(base, syncToken) : undefined;
+  const unsynced = pending.filter(({ mode }) =>
+    mode === 'listening' || mode === 'speaking' ? health?.[mode] : true);
   let pushed = 0;
   for (let offset = 0; offset < unsynced.length; offset += PUSH_BATCH_SIZE) {
     const batch = unsynced.slice(offset, offset + PUSH_BATCH_SIZE);
@@ -132,7 +135,9 @@ async function pushUnsyncedBatches(
     pushed += typeof pushData.accepted === 'number' && Number.isFinite(pushData.accepted) ? pushData.accepted : 0;
     await adapter.markEventsSynced(batch.map((e) => e.eventId));
   }
-  return { pushed, deferred: pending.length - unsynced.length };
+  // Older preference endpoints silently drop the speaking target on round-trip.
+  const canSyncPlan = !dailyPlan?.speaking || health?.speaking === true;
+  return { pushed, deferred: pending.length - unsynced.length, canSyncPlan };
 }
 
 async function pullAllPages(
@@ -144,7 +149,7 @@ async function pullAllPages(
   let cursor = Number.isSafeInteger(sinceSeq) && sinceSeq >= 0 ? sinceSeq : 0;
   let pulled = 0;
   for (let page = 0; page < MAX_PULL_PAGES; page += 1) {
-    const pullRes = await fetchWithTimeout(`${base}/sync/pull?listening=1&since_seq=${cursor}`, {
+    const pullRes = await fetchWithTimeout(`${base}/sync/pull?listening=1&speaking=1&since_seq=${cursor}`, {
       method: 'GET',
       headers: buildHeaders(syncToken),
     });
@@ -177,9 +182,9 @@ export async function syncWithServer(
   current: () => UserSettings = () => settings,
 ): Promise<{ summary: SyncSummary; updatedSettings: UserSettings; allEvents: ReviewEvent[] }> {
   const base = validateSyncUrl(settings.syncUrl);
-  const { pushed, deferred } = await pushUnsyncedBatches(base, settings.syncToken, adapter);
+  const { pushed, deferred, canSyncPlan } = await pushUnsyncedBatches(base, settings, adapter);
   const page = await pullAllPages(base, settings.syncToken, settings.lastSyncedSeq, adapter);
-  const preferences = page.preferences && !!settings.syncToken.trim();
+  const preferences = canSyncPlan && page.preferences && !!settings.syncToken.trim();
   const merged = preferences ? await syncPreferences(base, settings) : settings;
   const syncedAt = new Date().toISOString();
   // A local change during a request wins until the next sync can merge it.

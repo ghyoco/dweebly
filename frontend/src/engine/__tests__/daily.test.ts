@@ -46,8 +46,8 @@ describe('Daily missions', () => {
         if (focus === 'reading') assert.equal(goals.writing, 0);
       }
     }
-    assert.deepEqual(preset('writing', 20), { focus: 'writing', recognition: 5, listening: 5, writing: 10 });
-    assert.deepEqual(preset('balanced', 10), { focus: 'balanced', recognition: 4, listening: 3, writing: 3 });
+    assert.deepEqual(preset('writing', 20), { focus: 'writing', recognition: 5, listening: 5, writing: 10, speaking: 0 });
+    assert.deepEqual(preset('balanced', 10), { focus: 'balanced', recognition: 4, listening: 3, writing: 3, speaking: 0 });
   });
 
   it('completes a new learner day without handwriting and unlocks vocabulary only at local midnight', () => {
@@ -73,6 +73,25 @@ describe('Daily missions', () => {
     assert.deepEqual(partial.map(m => [m.id, m.done, m.total]), [['listening', 1, 5], ['writing', 1, 5]]);
     const answers = partial.flatMap(m => m.cards.map(c => review(c.item.surface, c.mode, { eventId: 'done-' + c.mode + c.item.id })));
     assert.ok(missions([...restored.events, ...answers], dailyPlan).every(m => m.done === 5));
+  });
+
+  it('restores independent speaking and reading schedules, targets and accuracy', () => {
+    const dailyPlan = { ...firstPlan, speaking: 1, recognition: 1, listening: 0 };
+    const settings = { ...buildDefaultSettings(), dailyPlan };
+    const spoken = review('あ', 'speaking');
+    const missed = review('あ', 'recognition', { rating: 1 });
+    const restored = parseAndValidateBackup(serializeBackup(settings, [spoken, missed]), settings);
+    assert.deepEqual(restored.settings.dailyPlan, dailyPlan);
+    assert.deepEqual(missions(restored.events, dailyPlan).map(m => [m.id, m.done]), [['recognition', 0], ['speaking', 1]]);
+    const states = replayEvents(restored.events);
+    for (const event of [spoken, missed]) {
+      const key = cardKey(event.itemId, event.mode);
+      assert.deepEqual(states.get(key), replayEvents([event]).get(key));
+    }
+    const stats = progressBySkill(items, restored.events, states, today);
+    assert.equal(stats.find(s => s.mode === 'speaking')?.summary?.accuracy, 100);
+    assert.equal(stats.find(s => s.mode === 'recognition')?.summary?.accuracy, 0);
+    assert.equal(mergeWithDefaults(JSON.parse('{"syncVersion":2,"lastSyncedSeq":7}')).lastSyncedSeq, 0);
   });
 
   it('keeps previous mistakes separate from current targets and excludes disabled skills', () => {

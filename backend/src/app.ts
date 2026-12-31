@@ -141,6 +141,7 @@ function handleHealth(req: IncomingMessage, res: ServerResponse, db: DatabaseSyn
     ok: true,
     eventsCount: countEvents(db),
     listening: true,
+    speaking: true,
     datasetItems: stats.datasetItems,
     datasetStrokes: stats.datasetStrokes,
   });
@@ -195,7 +196,8 @@ function handleSyncPull(url: URL, res: ServerResponse, db: DatabaseSync, authent
     sendJson(res, 400, { error: err instanceof Error ? err.message : 'Invalid query' });
     return;
   }
-  const page = pullReviewEvents(db, sinceSeq, limit, url.searchParams.get('listening') === '1');
+  const page = pullReviewEvents(db, sinceSeq, limit, url.searchParams.get('listening') === '1',
+    url.searchParams.get('speaking') === '1');
   sendJson(res, 200, authenticated && url.searchParams.has('listening') ? { ...page, preferences: true } : page);
 }
 

@@ -1,6 +1,6 @@
 export type ScriptType = 'hiragana' | 'katakana' | 'kanji' | 'vocab';
 export type PhaseId = 'hiragana' | 'katakana' | 'n5' | 'n4' | 'n3' | 'n2' | 'n1';
-export type ReviewMode = 'recognition' | 'listening' | 'writing';
+export type ReviewMode = 'recognition' | 'speaking' | 'listening' | 'writing';
 export type Rating = 1 | 2 | 3 | 4; // 1=Again, 2=Hard, 3=Good, 4=Easy
 
 export type Mixup = { pair: string; mode: 'recognition' | 'listening'; id: string };

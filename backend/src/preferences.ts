@@ -17,11 +17,11 @@ function number(value: unknown, min = 0, max = 100) {
 function plan(value: unknown) {
   if (value === null) return null;
   record(value);
-  const { script, focus, recognition, listening, writing, mistakes, vocabulary } = value;
+  const { script, focus, recognition, speaking = 0, listening, writing, mistakes, vocabulary } = value;
   ensure(typeof script === 'string' && ['hiragana', 'katakana', 'mixed'].includes(script));
   ensure(typeof focus === 'string' && ['reading', 'balanced', 'writing', 'custom'].includes(focus));
   return {
-    script, focus, recognition: number(recognition), listening: number(listening),
+    script, focus, recognition: number(recognition), speaking: number(speaking), listening: number(listening),
     writing: number(writing), mistakes: number(mistakes), vocabulary: number(vocabulary),
   };
 }

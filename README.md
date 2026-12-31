@@ -4,7 +4,7 @@ Offline-first Japanese reading and handwriting app for **iPad (Apple Pencil)**, 
 
 ## Highlights
 
-- **Daily Words (FSRS-5)** — Separate `recognition` and `writing` SRS states with daily new/review caps that reset at local midnight, typed and spoken reading checks, four-choice quizzes, `Klee One` textbook typography, and native Japanese TTS (`expo-speech` / Web Speech API).
+- **Daily Words (FSRS-5)** — Separate review schedules for Reading, Speaking, Listening and Writing, daily limits that reset at local midnight, `Klee One` textbook typography, and native Japanese TTS (`expo-speech` / Web Speech API).
 - **Story quiz** — Read 20 five-line stories with Japanese audio, optional reading hints, and English translations. One story rotates daily at your level. Try any story or replay it freely. Personal bests stay on the device and travel in backups. Quizzes leave the review schedule and streak unchanged.
 - **Daily Writing (KanjiVG Stroke Engine)** — Forgiving real-time stroke-order, direction, position, and shape validation backed by 5,030 real KanjiVG `r20260714` strokes (634 unique characters, 576 curriculum items across Hiragana, Katakana, and JLPT N5–N1).
 - **Digital Brush Ink & Apple Pencil Module** — Pressure + inverse-velocity tapered fude brush polygon renderer shared between `@shopify/react-native-skia` (iOS) and HTML5 Canvas (Web), paired with a custom Swift Expo module (`UITouch.type == .pencil` palm rejection, 240Hz `coalescedTouches`, normalized `force`).
@@ -13,13 +13,17 @@ Offline-first Japanese reading and handwriting app for **iPad (Apple Pencil)**, 
 
 The 100 new story words also appear in the daily queue, interleaved with core cards. Seeing or marking 85% of the core cards as known unlocks the next level independently for reading and writing. The original 476 item IDs are unchanged. JLPT labels indicate approximate difficulty.
 
-### Reading practice
+### Reading and Speaking
 
-Daily Words starts in speaking mode unless you have Quiz enabled. Tap **Speak** to read the word aloud in Japanese. **Listen** plays the model reading. Japun checks the transcript against the word and its reading. A match does not measure pitch accent or individual sounds. Your device may process audio online.
+In **Reading**, choose the romaji for the underlined kana in a word, match a familiar word to its meaning, or read a JLPT sentence and select the English translation. Audio is available after answering. The original Words queue also offers short standalone quizzes.
 
-The in-app microphone works in native builds with speech recognition and in compatible browsers over HTTPS or localhost. On a plain HTTP LAN address, in Expo Go, or in a browser without speech recognition, **Speak** opens a dictation field. Use the mic on your Japanese keyboard, then tap **Check**. Native builds made before this feature need a rebuild to include the microphone and speech permissions.
+In **Practice → Speaking**, tap **Speak** to read the word aloud in Japanese. **Listen** plays the model reading. Japun checks the transcript against the word and its reading. A match does not measure pitch accent or individual sounds. Your device may process audio online.
 
-Choose **Can’t speak right now** to type for the rest of the session. **Speak instead** switches back. Typed checks work offline. Use romaji for kana prompts and either kana or romaji for kanji prompts. After a miss, retry or choose **Study the answer**. Only rating the card updates the review schedule.
+The in-app microphone works in native builds with speech recognition and in compatible browsers over HTTPS or localhost. Web recordings go to the same-origin server after you finish speaking. If server recognition is unavailable, the browser can use its own speech recognizer. When neither is available, **Speak** opens a dictation field. Use the mic on your Japanese keyboard, then tap **Check**. Native builds made before this feature need a rebuild to include the microphone and speech permissions.
+
+Choose **Can’t speak right now** to type for the rest of the session. **Speak instead** switches back. Typed checks work offline. Use romaji for kana prompts and either kana or romaji for kanji prompts. After a miss, retry or choose **Study the answer**. Reviews in Speaking, including its typing and quiz options, update only the Speaking schedule. To add daily speaking practice, open **Settings → Daily focus → Custom**.
+
+Older versions saved both activities as `recognition`. Those reviews stay under Reading. Speaking starts with an empty history. Update the sync server to share new `speaking` reviews across devices. Older servers leave these reviews pending locally.
 
 ### Writing and review timing
 
@@ -70,7 +74,27 @@ When `SYNC_API_TOKEN` is set, include `Authorization: Bearer <token>` on API req
 - `GET /health` — `{ ok, eventsCount, datasetItems, datasetStrokes }`
 - `GET /dataset/web` — serves `backend/data/japun-web.json`
 - `POST /sync/push` — `{ events: ReviewEvent[] }` → `{ accepted, duplicates, latestSeq }`
-- `GET /sync/pull?since_seq=0` — `{ events: Array<ReviewEvent & { seq: number }>, latestSeq }`
+- `GET /sync/pull?listening=1&speaking=1&since_seq=0` — `{ events: Array<ReviewEvent & { seq: number }>, latestSeq }`
+
+### Japanese speech recognition on the web
+
+The Node server can run a local Python worker. The web app sends 16 kHz mono PCM WAV directly. For other audio formats, install FFmpeg on the server and put it on `PATH` or set `FFMPEG_BIN`. Run these commands as the server user from the repo root, using Python 3.12 and a fresh virtual environment.
+
+```bash
+cd backend
+python3.12 -m venv .venv
+.venv/bin/python -m pip install numpy faster-whisper==1.2.1 moonshine-voice==0.1.6
+.venv/bin/python -m moonshine_voice.download --stt --language ja --model-arch 2  # Tiny
+.venv/bin/python -m moonshine_voice.download --stt --language ja --model-arch 4  # Small
+.venv/bin/python -c 'from faster_whisper import download_model; download_model("base")'
+node --test tests/sttWorker.test.ts
+```
+
+The worker uses `backend/.venv/bin/python` unless `STT_PYTHON_BIN` overrides it. Moonshine loads the Japanese Tiny and Small streaming checkpoints from `~/.cache/moonshine_voice/download.moonshine.ai/model/{tiny,small}-streaming-ja/quantized_26_08_23` on Linux. Set `MOONSHINE_VOICE_CACHE` to change the cache root. Faster-whisper uses its Hugging Face cache and defaults to `STT_MODEL=base` and `STT_LOCAL_ONLY=1`.
+
+Tiny handles individual kana. If a short, continuous sound comes back with an extra vowel, the worker tries a shorter version and checks that both readings agree on the initial kana. After a missed kana, **Speak again with Whisper** records a new attempt with the slower recognizer. Small handles words and retries uncertain results with Whisper. Missing or failed Moonshine models log a server warning and fall back to Whisper.
+
+After starting the server, check `GET /stt/status` with the sync token and try **Speak** on a kana and a word. The status probe checks Python dependencies only. The default Node-only Docker image omits this optional worker.
 
 ### Docker Compose (Ubuntu)
 

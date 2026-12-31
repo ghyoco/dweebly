@@ -30,7 +30,7 @@ export interface UserSettings {
   syncUrl: string;
   syncToken: string;
   deviceId: string;
-  syncVersion?: 2;
+  syncVersion?: 3;
   lastSyncedSeq: number;
   lastSyncedAt: string | null;
 }
@@ -132,7 +132,7 @@ function isBoundedNonEmptyString(value: unknown, maxLen = MAX_EVENT_STR_LEN): va
 }
 
 function isValidMode(value: unknown): value is ReviewMode {
-  return value === 'recognition' || value === 'listening' || value === 'writing';
+  return value === 'recognition' || value === 'speaking' || value === 'listening' || value === 'writing';
 }
 
 function isValidRating(value: unknown): value is Rating {
@@ -209,6 +209,7 @@ function readPlan(value: unknown): DailyPlan | undefined {
     script: plan.script,
     focus: plan.focus,
     recognition: clampInt(plan.recognition, 0, 100, 0),
+    speaking: clampInt(plan.speaking, 0, 100, 0),
     listening: clampInt(plan.listening, 0, 100, 0),
     writing: clampInt(plan.writing, 0, 100, 0),
     mistakes: clampInt(plan.mistakes, 0, 100, 0),
@@ -233,7 +234,7 @@ export function buildDefaultSettings(): UserSettings {
     syncUrl: '',
     syncToken: '',
     deviceId: createDeviceId(),
-    syncVersion: 2,
+    syncVersion: 3,
     lastSyncedSeq: 0,
     lastSyncedAt: null,
   };
@@ -278,9 +279,9 @@ export function mergeWithDefaults(partial: Partial<UserSettings> | null): UserSe
     syncUrl: tryValidateSyncUrl(raw.syncUrl),
     syncToken: typeof raw.syncToken === 'string' && raw.syncToken.length <= 512 ? raw.syncToken.trim() : '',
     deviceId: isBoundedNonEmptyString(raw.deviceId) ? raw.deviceId.trim() : defaults.deviceId,
-    // Legacy sync cursors may have passed listening events hidden from older clients.
-    syncVersion: 2,
-    lastSyncedSeq: raw.syncVersion === 2 ? lastSyncedSeq : 0,
+    // Legacy sync cursors may have passed listening or speaking events hidden from older clients.
+    syncVersion: 3,
+    lastSyncedSeq: raw.syncVersion === 3 ? lastSyncedSeq : 0,
     lastSyncedAt,
   };
 }

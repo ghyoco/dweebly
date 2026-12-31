@@ -9,6 +9,7 @@ import {
   buildRound, gradePractice, readingChoices, isKana, kanaPool, listeningChoices, lookalikePairs, practiceHint, practiceItems,
   shuffledRecall, studyGroup, unlockedWords, writable,
 } from '../practice';
+import { readingPrompt } from '../readingPrompt';
 import { matchesTypedReading } from '../reading';
 import type { LearningItem, Rating, ReviewMode } from '../types';
 
@@ -24,6 +25,30 @@ function review(item: LearningItem, mode: ReviewMode = 'recognition', rating: Ra
 }
 
 describe('Practice selector and session', () => {
+  it('offers one unambiguous contextual answer for every reading card', () => {
+    for (const item of all) {
+      const { kind, text, choices } = readingPrompt(item, all);
+      assert.equal(new Set(choices.map(c => c.label.toLowerCase())).size, 4, item.id);
+      assert.ok(choices.every(c => c.item.phase === item.phase && c.label.trim()));
+      const correct = choices.find(c => c.item === item)!;
+      if (isKana(item)) {
+        assert.equal(kind, 'kana');
+        assert.ok(text.includes(item.surface) && text.length > item.surface.length, item.id);
+        assert.equal(choices.filter(c => matchesTypedReading(item, c.label)).length, 1);
+        assert.equal(correct.label, item.romaji);
+      } else {
+        assert.equal(kind, item.exampleJp ? 'sentence' : 'word');
+        assert.equal(text, item.exampleJp ?? item.surface);
+        assert.equal(correct.label, item.exampleEn ?? item.meaning);
+      }
+      for (const choice of choices) {
+        const result = gradePractice({ item, mode: 'recognition' }, all, choice.label, 900, choice.item);
+        assert.equal(result.rating, choice === correct ? 3 : 1);
+        assert.equal(result.answer, choice.label);
+      }
+    }
+  });
+
   it('offers four distinct quiz answers, keeping kana scripts and combinations separate', () => {
     for (const item of all) {
       const choices = readingChoices(item, all);
@@ -162,14 +187,19 @@ describe('Practice selector and session', () => {
 });
 
 describe('Practice preferences and targeted drills', () => {
-  it('keeps spoken and typed practice distinct while sharing recognition reviews', () => {
+  it('tracks speaking and reading separately even for one mixed item', () => {
     const item = bySurface('ア');
     const mixed = buildRound([item], ['speaking', 'recognition'], strokes);
     assert.equal(mixed.length, 2);
-    assert.equal(mixed.filter(c => c.speaking).length, 1);
-    assert.ok(mixed.every(c => c.mode === 'recognition' && c.item === item));
-    const spoken = mixed.find(c => c.speaking)!;
-    assert.equal(gradePractice(spoken, all, item.romaji, 500).speaking, true);
+    assert.deepEqual(new Set(mixed.map(c => c.mode)), new Set(['recognition', 'speaking']));
+    const spoken = mixed.find(c => c.mode === 'speaking')!;
+    const hit = gradePractice(spoken, all, item.romaji, 500);
+    assert.equal(hit.mode, 'speaking');
+    assert.equal(hit.rating, 3);
+    assert.equal(gradePractice(spoken, all, '', 500).rating, 1);
+    const states = replayEvents([review(item, 'speaking', 1)]);
+    assert.deepEqual(kanaPool(all, 'katakana', 'weak', [], states, ['recognition']), []);
+    assert.deepEqual(kanaPool(all, 'katakana', 'weak', [], states, ['speaking']), [item]);
     const saved = { ...defaultSelection, mode: 'speaking', mixed: ['recognition', 'speaking'] };
     assert.deepEqual(mergeWithDefaults({ practiceSelection: saved }).practiceSelection, saved);
   });

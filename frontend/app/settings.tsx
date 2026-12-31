@@ -497,7 +497,8 @@ function GoalOptions<T extends string>({ choices, value, onSelect }: {
 }
 
 const targetHints = {
-  recognition: 'Read kana in romaji',
+  recognition: 'Match highlighted kana to romaji',
+  speaking: 'Read kana aloud',
   listening: 'Match sounds to kana',
   writing: 'Draw from memory',
   vocabulary: 'Words using familiar kana',
@@ -506,9 +507,9 @@ const targetHints = {
 
 function Targets({ plan, save }: { plan: DailyPlan; save: (value: DailyPlan) => void }) {
   const { palette } = useApp();
-  const total = plan.recognition + plan.listening + plan.writing;
+  const total = plan.recognition + plan.listening + plan.writing + plan.speaking;
   const focus = plan.focus;
-  const breakdown = skills.map(id => plan[id] + ' ' + missionLabels[id].toLowerCase()).join(' · ');
+  const breakdown = skills.filter(id => plan[id]).map(id => plan[id] + ' ' + missionLabels[id].toLowerCase()).join(' · ');
   const fields = [...(focus === 'custom' ? skills : []), 'mistakes', 'vocabulary'] as const;
   return (
     <>
@@ -529,7 +530,7 @@ function DailyFocus({ plan, save }: { plan?: DailyPlan; save: (value?: DailyPlan
   const { palette: p } = useApp();
   const choose = (focus: Focus) => {
     const base = plan ?? firstPlan;
-    const count = Math.min(100, base.recognition + base.listening + base.writing) || 10;
+    const count = Math.min(100, base.recognition + base.listening + base.writing + base.speaking) || 10;
     save(focus === 'custom' ? { ...base, focus } : { ...base, ...preset(focus, count) });
   };
   return (
@@ -635,8 +636,8 @@ function StudyPreferencesSection({
         palette={palette}
       />
       <SwitchRow
-        label="Start Words in quiz mode"
-        hint="Opens Daily words with four choices for each card"
+        label="Start Words with short prompts"
+        hint="Use standalone cards in the original Words queue instead of reading in context"
         value={settings.quizModeDefault}
         onValueChange={(quizModeDefault) => onPatch({ quizModeDefault })}
         palette={palette}
@@ -980,7 +981,7 @@ export default function SettingsScreen(): React.JSX.Element {
               tone: 'success',
               text: `${connectedPrefix} Pushed ${res.pushed}, pulled ${res.pulled}.`
                 + (res.preferences ? ' Goals, bookmarks and mix-ups synced.' : ' Goals, bookmarks and mix-ups remain local.')
-                + (res.deferred ? ` Update the server to sync ${res.deferred} listening reviews.` : ''),
+                + (res.deferred ? ` Update the server to sync pending reviews (${res.deferred}).` : ''),
             }
           : {
               tone: 'danger',

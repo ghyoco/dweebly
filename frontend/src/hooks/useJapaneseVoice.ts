@@ -68,9 +68,11 @@ export function useJapaneseVoice(
 ) {
   const { activeRef, status, setStatus, level, setLevel, interim, setInterim, cancel, stop } = useCaptureCleanup();
   const [error, setError] = useState('');
+  const [canRetryWithWhisper, setCanRetryWithWhisper] = useState(false);
 
-  function start() {
+  function start(useWhisper = false) {
     if (activeRef.current) return;
+    setCanRetryWithWhisper(false);
     stopSpeech();
     setError('');
     setInterim('');
@@ -90,13 +92,19 @@ export function useJapaneseVoice(
     const ready = () => { if (!signal.aborted) setStatus('listening'); };
     const onLevel = (v: number) => { if (!signal.aborted) setLevel(v); };
     const onInterim = (text: string) => { if (!signal.aborted) setInterim(text); };
-    const onProcessing = () => { if (!signal.aborted) { setLevel(0); setStatus('processing'); } };
+    const onProcessing = () => {
+      if (signal.aborted) return;
+      setCanRetryWithWhisper(mode === 'kana' && !useWhisper);
+      setLevel(0);
+      setStatus('processing');
+    };
     const timer = setTimeout(() => finish(), 20000);
     signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
     startRecognition({
       signal,
       stopSignal: stopController.signal,
       mode,
+      useWhisper,
       ready,
       onLevel,
       onInterim,
@@ -111,6 +119,7 @@ export function useJapaneseVoice(
     level,
     interim,
     start,
+    canRetryWithWhisper,
     stop,
     cancel,
     error,

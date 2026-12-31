@@ -7,21 +7,21 @@ import { useApp } from '../state/AppContext';
 import { FONTS } from '../theme/tokens';
 import { FuriganaText } from './FuriganaText';
 import { AnswerRevealSection, QuizChoiceRow, ReadingTools } from './ReadingCard';
+import { ReadingPrompt } from './ReadingPrompt';
 import { ReadingCheck } from './ReadingCheck';
 import { ShinkaiPressable as Button } from './ShinkaiPressable';
 import { useWritingOptions, WritingSession } from './WritingSession';
 
-export function useReadingOptions(input: 'speaking' | 'typing' | 'speed' | 'default' = 'default') {
-  const { settings } = useApp();
-  const [typing, setTyping] = useState(input === 'typing' || input === 'speed');
-  const [quiz, setQuiz] = useState(input !== 'speaking' && input !== 'speed' && settings.quizModeDefault);
+export function useSpeakingOptions() {
+  const [typing, setTyping] = useState(false);
+  const [quiz, setQuiz] = useState(false);
   const [romaji, setRomaji] = useState(true);
   return { typing, setTyping, quiz, setQuiz, romaji, setRomaji };
 }
 
-type Options = ReturnType<typeof useReadingOptions>;
+type Options = ReturnType<typeof useSpeakingOptions>;
 type Props = {
-  options: Options; item: LearningItem; items: LearningItem[]; result?: Attempt;
+  item: LearningItem; items: LearningItem[]; result?: Attempt;
   submit: (answer: string, choice?: LearningItem) => void; goalMs?: number;
 };
 
@@ -67,13 +67,14 @@ function Review({ result, romaji, heard, goalMs, write }: {
       onPracticeWrite={writable(item, dataset.strokes) ? write : undefined} />
     {isKana(item) && <Text style={[s.copy, { color: palette.inkMuted }]}>{practiceHint(item)}</Text>}
     {mistaken && <Text style={[s.copy, { color: palette.ink }]}>
-      You chose {mistaken.surface}{romaji ? ' (' + mistaken.romaji + ')' : ''}. {practiceHint(mistaken)}
+      {result.mode === 'recognition' ? 'You chose “' + answer + '”' :
+        'You chose ' + mistaken.surface + (romaji ? ' (' + mistaken.romaji + ')' : '') + '. ' + practiceHint(mistaken)}
     </Text>}
     {!mistaken && !!answer && rating === 1 && <Text style={[s.copy, { color: palette.inkMuted }]}>You typed “{answer}”</Text>}
   </>;
 }
 
-function Choices({ item, items, submit, options }: Props) {
+function Choices({ item, items, submit, options }: Props & { options: Options }) {
   const { palette } = useApp();
   const [choices] = useState(() => readingChoices(item, items));
   const [selected, setSelected] = useState<string | null>(null);
@@ -84,9 +85,28 @@ function Choices({ item, items, submit, options }: Props) {
   </>;
 }
 
-export function PracticeReading(props: Props & { write: () => void }) {
-  const { options, item, submit, result } = props;
+type DrillProps = Props & { write: () => void };
+
+function Reveal({ submit }: Pick<Props, 'submit'>) {
   const { palette } = useApp();
+  return <Button style={s.link} onPress={() => submit('')}>
+    <Text style={[s.copy, { color: palette.primary }]}>Show answer</Text>
+  </Button>;
+}
+
+export function PracticeReading({ item, items, submit, result, goalMs, write }: DrillProps) {
+  if (result) return <>
+    <Surface item={item} compact />
+    <Review result={result} romaji goalMs={goalMs} write={write} />
+  </>;
+  return <>
+    <ReadingPrompt item={item} items={items} onSelect={(choice, label) => submit(label, choice)} />
+    <Reveal submit={submit} />
+  </>;
+}
+
+export function PracticeSpeaking(props: DrillProps & { options: Options }) {
+  const { options, item, submit, result } = props;
   const [heard, setHeard] = useState<string>();
   const finish = (message: string | null) => {
     if (message) setHeard(message);
@@ -98,9 +118,7 @@ export function PracticeReading(props: Props & { write: () => void }) {
     {options.quiz ? <Choices {...props} /> : !result && <ReadingCheck item={item}
       typing={options.typing} onChangeTyping={options.setTyping} onTyped={submit}
       listen={() => void speakJapanese(item.reading)} finish={finish} />}
-    {!result && <Button style={s.link} onPress={() => submit('')}>
-      <Text style={[s.copy, { color: palette.primary }]}>Show answer</Text>
-    </Button>}
+    {!result && <Reveal submit={submit} />}
     {result && <Review result={result} heard={heard} romaji={options.romaji} goalMs={props.goalMs} write={props.write} />}
   </>;
 }

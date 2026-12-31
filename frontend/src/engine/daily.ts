@@ -2,9 +2,9 @@ import { cardKey, localDay, type CardState, type DailyQueue } from './fsrs';
 import { isKana, writable, type PracticeCard, type ScriptFilter } from './practice';
 import type { CharacterStrokes, LearningItem, ReviewEvent, ReviewMode } from './types';
 
-export const skills = ['recognition', 'listening', 'writing'] as const;
+export const skills = ['recognition', 'listening', 'writing', 'speaking'] as const;
 export const missionLabels = {
-  recognition: 'Reading', listening: 'Listening', writing: 'Writing', mistakes: 'Past mistakes', vocabulary: 'Vocabulary',
+  recognition: 'Reading', listening: 'Listening', writing: 'Writing', speaking: 'Speaking', mistakes: 'Past mistakes', vocabulary: 'Vocabulary',
 };
 export const focusNames = {
   reading: 'Reading first', balanced: 'Balanced', writing: 'Writing intensive', custom: 'Custom',
@@ -27,7 +27,7 @@ export function preset(focus: Exclude<Focus, 'custom'>, total: number) {
   const order = fractions.map((n, i) => ({ i, fraction: n - count[i] })).sort((a, b) => b.fraction - a.fraction);
   const remainder = total - count.reduce((sum, n) => sum + n, 0);
   for (const { i } of order.slice(0, remainder)) count[i]++;
-  return { focus, recognition: count[0], listening: count[1], writing: count[2] };
+  return { focus, recognition: count[0], listening: count[1], writing: count[2], speaking: 0 };
 }
 
 export const firstPlan: DailyPlan = { ...preset('reading', 10), mistakes: 5, vocabulary: 5, script: 'hiragana' };

@@ -72,7 +72,7 @@ function Lesson({ plan, start, comparing }: { plan: KanaPlan; start: Launch; com
     <View style={[s.panel, { backgroundColor: p.surface }, cardShadowStyle(p)]}>
       <Text accessibilityRole="header" style={[s.heading, { color: p.ink }]}>{heading}</Text>
       <Text style={[s.copy, { color: p.inkMuted }]}>
-        {complete ? 'Keep practicing with a shuffled review.' : 'Tap a kana to listen. Then say or type its reading.'}
+        {complete ? 'Keep practicing with a shuffled review.' : 'Tap a kana to listen. Then match it to its reading.'}
       </Text>
       {items.map(item => <MemoryRow key={item.id} item={item} />)}
       <Button style={[s.cta, { backgroundColor: p.primary }]}

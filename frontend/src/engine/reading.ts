@@ -38,19 +38,33 @@ const spokenNumbers: Record<string, string> = {
   十: '10', 百: '100', 千: '1000', 万: '10000',
 };
 
+// Dictation sometimes writes a standalone sound as a homophone. Never expand these inside words.
+const isolatedKana: Readonly<Record<string, string>> = {
+  湯: 'ゆ', 手: 'て', 木: 'き', 気: 'き', 目: 'め', 二: 'に', '2': 'に', 利: 'り', 地: 'ち',
+};
+
+function phonetic(s: string): string {
+  return s.replace(/ぢ/g, 'じ').replace(/づ/g, 'ず').replace(/を/g, 'お');
+}
+
 export function matchesSpokenReading(word: Word, value: string): boolean {
-  let answer = normalize(value).replace(/[。、,.!?]+$/, '');
-  // Dictation/ASR often adds a length mark or glottal stop when a learner says one isolated kana.
-  if (word.reading.length === 1 && needsRomaji(word)) answer = answer.replace(/[ーっ]+$/, '');
-  if (!answer) return false;
-  if (answer === normalize(word.surface) || answer === spokenNumbers[word.surface]) return true;
-  const phonetic = (s: string) => s.replace(/ぢ/g, 'じ').replace(/づ/g, 'ず').replace(/を/g, 'お');
-  return phonetic(answer) === phonetic(normalize(word.reading)) || matchesRomaji(word, answer);
+  return matchesAnySpokenReading(word, [value]) !== null;
 }
 
 export function matchesAnySpokenReading(word: Word, values: readonly string[]): string | null {
+  const surface = normalize(word.surface);
+  const reading = normalize(word.reading);
+  const singleKana = reading.length === 1 && surface === reading;
+  let homophone: string | null = null;
   for (const value of values) {
-    if (matchesSpokenReading(word, value)) return value;
+    const text = normalize(value).replace(/[。、,.!?]+$/, '');
+    // Dictation often appends a length mark or glottal stop to an isolated kana. Keep written vowels distinct.
+    const answer = singleKana ? text.replace(/[ーっ]+$/, '') : text;
+    if (!answer) continue;
+    if (answer === surface || answer === spokenNumbers[word.surface]) return value;
+    if (phonetic(answer) === phonetic(reading) || matchesRomaji(word, answer)) return value;
+    // Prefer an explicit kana transcript over a less certain kanji interpretation.
+    if (singleKana && isolatedKana[text] === reading) homophone ??= value;
   }
-  return null;
+  return homophone;
 }

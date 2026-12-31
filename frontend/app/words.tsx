@@ -22,7 +22,7 @@ import {
   type Rating,
 } from '../src/engine';
 import { speakJapanese } from '../src/audio/speech';
-import { ReadingCheck } from '../src/components/ReadingCheck';
+import { ReadingPrompt } from '../src/components/ReadingPrompt';
 import { ReadingTools, QuizChoiceRow, AnswerRevealSection } from '../src/components/ReadingCard';
 import {
   KumihimoCordBar,
@@ -122,9 +122,7 @@ export default function WordsScreen(): React.JSX.Element {
   } = useApp();
 
   const [quizMode, setQuizMode] = useState(settings.quizModeDefault);
-  const [typing, setTyping] = useState(false);
   const [showRomaji, setShowRomaji] = useState(true);
-  const [reading, setReading] = useState<{ itemId: string; feedback: string | null } | null>(null);
   const [choiceState, setChoiceState] = useState<{ itemId: string; choiceId: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [reviewErrorState, setReviewErrorState] = useState<{
@@ -146,7 +144,6 @@ export default function WordsScreen(): React.JSX.Element {
       ? reviewErrorState.message
       : null;
 
-  const revealed = currentItem !== undefined && reading?.itemId === currentItem.id;
   const selectedChoiceId =
     currentItem !== undefined && choiceState?.itemId === currentItem.id ? choiceState.choiceId : null;
 
@@ -173,7 +170,6 @@ export default function WordsScreen(): React.JSX.Element {
     setReviewErrorState(null);
     try {
       await recordReview(currentItem.id, 'recognition', rating, Date.now() - cardStartedAt.current);
-      setReading(null);
       setChoiceState(null);
     } catch (err) {
       console.error('[Words] Failed to save review:', err);
@@ -188,12 +184,12 @@ export default function WordsScreen(): React.JSX.Element {
 
   if (!currentItem) return <PracticeRecap activity="words" />;
 
-  const isAnswerShown = quizMode ? selectedChoiceId !== null : revealed;
+  const isAnswerShown = selectedChoiceId !== null;
   const quizCorrect = selectedChoiceId === currentItem.id;
   const quizFeedback = quizCorrect ? 'Correct. Rate your recall.' : 'Not quite. Choose Again to retry this card now.';
   const compact = isAnswerShown || quizMode;
-  const available = Math.min(width, 700) - (compact ? 150 : 98);
-  const fontSize = Math.min(compact ? 58 : isNarrow ? 74 : 96,
+  const available = Math.min(width, 700) - 150;
+  const fontSize = Math.min(58,
     Math.max(20, available / (currentItem.surface.length * 1.5)));
   const surfaceFuriganaSize = Math.max(12, Math.min(20, Math.round(fontSize * 0.24)));
   const sessionProgress = todayStats.wordsDone / Math.max(1, todayStats.wordsTarget);
@@ -217,7 +213,6 @@ export default function WordsScreen(): React.JSX.Element {
           onToggleRomaji={() => setShowRomaji((v) => !v)}
           onToggleQuiz={() => {
             setQuizMode((v) => !v);
-            setReading(null);
             setChoiceState(null);
           }}
         />
@@ -234,7 +229,7 @@ export default function WordsScreen(): React.JSX.Element {
               { padding: isNarrow ? 16 : 22 },
             ]}
           >
-            <View style={[styles.promptArea, compact && styles.compactPrompt, { margin: isNarrow ? -16 : -22, marginBottom: 0 }]}>
+            {compact && <View style={[styles.promptArea, { margin: isNarrow ? -16 : -22, marginBottom: 0 }]}>
               <Image source={scenes.words} resizeMode="cover" style={styles.promptArt} />
               <Fade color={palette.surface} vertical stops={[[0, 0.12], [48, 0.25], [98, 1], [100, 1]]} />
               <Fade color={palette.surface} stops={[[0, 1], [30, 0.96], [65, 0]]} />
@@ -255,17 +250,15 @@ export default function WordsScreen(): React.JSX.Element {
                 ]}
                 style={styles.surfaceWrap}
               />
-              {compact && (
-                <ShinkaiPressable
-                  onPress={() => speakSafe(currentItem.reading)}
-                  accessibilityLabel="Listen to the reading"
-                  style={[styles.audioBtn, { backgroundColor: palette.surfaceAlt, borderColor: palette.borderStrong }]}
-                >
-                  <Volume2 size={16} color={palette.ink} strokeWidth={1.75} />
-                  <Text style={[styles.audioText, { color: palette.ink }]}>Listen</Text>
-                </ShinkaiPressable>
-              )}
-            </View>
+              <ShinkaiPressable
+                onPress={() => speakSafe(currentItem.reading)}
+                accessibilityLabel="Listen to the reading"
+                style={[styles.audioBtn, { backgroundColor: palette.surfaceAlt, borderColor: palette.borderStrong }]}
+              >
+                <Volume2 size={16} color={palette.ink} strokeWidth={1.75} />
+                <Text style={[styles.audioText, { color: palette.ink }]}>Listen</Text>
+              </ShinkaiPressable>
+            </View>}
             {quizMode ? (
               <View style={styles.quizGrid}>
                 {quizChoices.map((choice) => (
@@ -279,21 +272,15 @@ export default function WordsScreen(): React.JSX.Element {
                   />
                 ))}
               </View>
-            ) : !revealed ? (
-              <ReadingCheck
-                key={currentItem.id}
-                item={currentItem}
-                typing={typing}
-                onChangeTyping={setTyping}
-                listen={() => speakSafe(currentItem.reading)}
-                finish={feedback => setReading({ itemId: currentItem.id, feedback })}
-              />
+            ) : !isAnswerShown ? (
+              <ReadingPrompt key={currentItem.id + attempt} item={currentItem} items={dataset.items}
+                onSelect={choice => setChoiceState({ itemId: currentItem.id, choiceId: choice.id })} />
             ) : null}
             {isAnswerShown ? (
               <AnswerRevealSection
                 item={currentItem}
-                correct={!quizMode || quizCorrect}
-                feedback={quizMode ? quizFeedback : reading?.feedback ?? null}
+                correct={quizCorrect}
+                feedback={quizFeedback}
                 showFurigana={settings.showFurigana}
                 showRomaji={showRomaji}
                 strokesByChar={dataset.strokes}
@@ -375,14 +362,10 @@ const styles = StyleSheet.create({
   },
   bookplateInner: { gap: 17 },
   promptArea: {
-    alignItems: 'flex-start', justifyContent: 'center',
-    paddingVertical: 28, paddingHorizontal: '9%', gap: 18,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    paddingVertical: 20, paddingHorizontal: '9%', gap: 18,
   },
   promptArt: { position: 'absolute', top: 0, right: 0, width: '80%', height: '100%' },
-  compactPrompt: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingVertical: 20,
-  },
   surfaceWrap: { flexShrink: 1 },
   surface: { fontFamily: FONTS.jpSemiBold, flexShrink: 1 },
   audioBtn: {

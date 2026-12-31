@@ -6,6 +6,7 @@ export interface Capture {
   signal: AbortSignal;
   stopSignal: AbortSignal;
   mode: VoiceMode;
+  useWhisper?: boolean;
   ready: () => void;
   onLevel: (level: number) => void;
   onInterim: (text: string) => void;
@@ -36,9 +37,9 @@ type VoiceWindow = Window & {
 };
 
 const SPEECH_RMS = 0.015;
+const MIN_KANA_RMS = 0.005;
 const SILENT_PEAK_RMS = 0.003;
-const SILENCE_HOLD_MS = 850;
-const MIN_SPEECH_MS = 280;
+const SILENCE_HOLD_MS = { kana: 300, word: 850 };
 const PRE_SPEECH_TIMEOUT_MS = 8000;
 const MAX_CAPTURE_MS = 9000;
 const STT_RECHECK_MS = 30_000;
@@ -158,25 +159,30 @@ export function extractWebTranscripts(results: ArrayLike<{ isFinal?: boolean; le
   return { transcripts: Array.from(seen), isFinal };
 }
 
-export function createVadTracker(startedAt: number) {
-  let speechStartedAt = 0;
+export function createVadTracker(startedAt: number, mode: VoiceMode = 'word') {
+  let speechStarted = false;
   let lastLoudAt = 0;
   let loudFrames = 0;
   let peakRms = 0;
+  let noiseFloor: number | undefined;
 
   return {
     update(rms: number, now: number): 'continue' | 'done' {
-      if (rms > peakRms) peakRms = rms;
-      if (rms >= SPEECH_RMS) {
+      peakRms = Math.max(peakRms, rms);
+      // Learn the room level before speech, then keep a soft vowel from raising its own threshold.
+      noiseFloor ??= Math.min(rms, SPEECH_RMS / 2);
+      const threshold = mode === 'kana' ? Math.min(SPEECH_RMS, Math.max(MIN_KANA_RMS, noiseFloor * 2)) : SPEECH_RMS;
+      if (rms >= threshold) {
         loudFrames++;
         lastLoudAt = now;
-        if (!speechStartedAt && loudFrames >= 2) speechStartedAt = now;
+        if (loudFrames >= 2) speechStarted = true;
       } else {
         loudFrames = 0;
+        if (!speechStarted) noiseFloor += (rms - noiseFloor) * 0.2;
       }
       const elapsed = now - startedAt;
-      const finished = speechStartedAt > 0 && now - speechStartedAt >= MIN_SPEECH_MS && now - lastLoudAt >= SILENCE_HOLD_MS;
-      const timedOut = (!speechStartedAt && elapsed >= PRE_SPEECH_TIMEOUT_MS) || elapsed >= MAX_CAPTURE_MS;
+      const finished = speechStarted && now - lastLoudAt >= SILENCE_HOLD_MS[mode];
+      const timedOut = (!speechStarted && elapsed >= PRE_SPEECH_TIMEOUT_MS) || elapsed >= MAX_CAPTURE_MS;
       return finished || timedOut ? 'done' : 'continue';
     },
     isSilent: () => peakRms < SILENT_PEAK_RMS,
@@ -237,7 +243,8 @@ async function submitRecordedWav(chunks: readonly Float32Array[], sampleRate: nu
   try {
     const wav = encodePcmWav16k(chunks, sampleRate);
     const body = new Blob([wav as unknown as BlobPart], { type: 'audio/wav' });
-    const res = await fetch(`${window.location.origin}/stt?mode=${capture.mode}`, {
+    const mode = capture.mode === 'kana' && capture.useWhisper ? 'kana-whisper' : capture.mode;
+    const res = await fetch(`${window.location.origin}/stt?mode=${mode}`, {
       method: 'POST',
       headers: sttHeaders({ 'Content-Type': 'audio/wav' }),
       body,
@@ -281,11 +288,12 @@ async function startServerRecording(capture: Capture): Promise<void> {
   if (ctx.state === 'suspended') await ctx.resume();
   const source = ctx.createMediaStreamSource(stream);
   // shortcut: ScriptProcessorNode avoids AudioWorklet CSP/Blob issues on iOS Safari; migrate when AudioWorklet bundling stabilizes.
-  const processor = ctx.createScriptProcessor(2048, 1, 1);
+  const kanaFrame = ctx.sampleRate <= 24000 ? 512 : 1024;
+  const processor = ctx.createScriptProcessor(capture.mode === 'kana' ? kanaFrame : 2048, 1, 1);
   const mute = ctx.createGain();
   mute.gain.value = 0;
   const chunks: Float32Array[] = [];
-  const vad = createVadTracker(Date.now());
+  const vad = createVadTracker(Date.now(), capture.mode);
   let stopped = false;
 
   const release = () => {
@@ -324,5 +332,6 @@ export async function startRecognition(capture: Capture) {
     return startServerRecording(capture);
   }
   if (capture.signal.aborted) return;
+  if (capture.useWhisper) return capture.finish([], 'network');
   return startBrowserSpeech(capture);
 }

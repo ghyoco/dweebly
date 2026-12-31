@@ -229,29 +229,31 @@ describe('Backup export redaction & import validation', () => {
 });
 
 describe('syncWithServer pagination, chunking & validation', () => {
-  it('leaves listening pending on older servers and syncs other events immediately', async () => {
-    const settings = { ...buildDefaultSettings(), syncUrl: 'https://sync.example.com' };
-    const listening = makeEvent({ mode: 'listening', eventId: 'listen' });
-    const adapter = createMemoryAdapter([listening, makeEvent()], settings);
-    const origFetch = globalThis.fetch;
-    let supported = false;
-    globalThis.fetch = async (url, init) => {
-      if (String(url).endsWith('/health')) return Response.json({ ok: true, listening: supported });
-      if (String(url).includes('/sync/pull')) return Response.json({ latestSeq: 1, events: [] });
-      const { events } = JSON.parse(String(init?.body)) as { events: ReviewEvent[] };
-      assert.deepEqual(events.map(e => e.mode), [supported ? 'listening' : 'recognition']);
-      return Response.json({ accepted: 1 });
-    };
-    try {
-      assert.equal((await syncWithServer(adapter, settings)).summary.deferred, 1);
-      assert.deepEqual(await adapter.getUnsyncedEvents(), [listening]);
-      supported = true;
-      assert.equal((await syncWithServer(adapter, settings)).summary.deferred, 0);
-      assert.deepEqual(await adapter.getUnsyncedEvents(), []);
-    } finally {
-      globalThis.fetch = origFetch;
-    }
-  });
+  for (const mode of ['listening', 'speaking'] as const) {
+    it(`leaves ${mode} pending on older servers and syncs other events immediately`, async () => {
+      const settings = { ...buildDefaultSettings(), syncUrl: 'https://sync.example.com' };
+      const event = makeEvent({ mode, eventId: mode });
+      const adapter = createMemoryAdapter([event, makeEvent()], settings);
+      const origFetch = globalThis.fetch;
+      let supported = false;
+      globalThis.fetch = async (url, init) => {
+        if (String(url).endsWith('/health')) return Response.json({ ok: true, listening: true, [mode]: supported });
+        if (String(url).includes('/sync/pull')) return Response.json({ latestSeq: 1, events: [] });
+        const { events } = JSON.parse(String(init?.body)) as { events: ReviewEvent[] };
+        assert.deepEqual(events.map(e => e.mode), [supported ? mode : 'recognition']);
+        return Response.json({ accepted: 1 });
+      };
+      try {
+        assert.equal((await syncWithServer(adapter, settings)).summary.deferred, 1);
+        assert.deepEqual(await adapter.getUnsyncedEvents(), [event]);
+        supported = true;
+        assert.equal((await syncWithServer(adapter, settings)).summary.deferred, 0);
+        assert.deepEqual(await adapter.getUnsyncedEvents(), []);
+      } finally {
+        globalThis.fetch = origFetch;
+      }
+    });
+  }
   it('chunks pushes <= 500 events and follows paginated pulls while validating events', async () => {
     const initialEvents = Array.from({ length: 505 }, (_, i) =>
       makeEvent({ eventId: `local-${i}`, itemId: 'hira-a' }),
@@ -304,8 +306,8 @@ describe('syncWithServer pagination, chunking & validation', () => {
       const res = await syncWithServer(adapter, settings);
       assert.deepEqual(pushSizes, [500, 5]);
       assert.deepEqual(pullUrls, [
-        'https://sync.example.com/sync/pull?listening=1&since_seq=0',
-        'https://sync.example.com/sync/pull?listening=1&since_seq=506',
+        'https://sync.example.com/sync/pull?listening=1&speaking=1&since_seq=0',
+        'https://sync.example.com/sync/pull?listening=1&speaking=1&since_seq=506',
       ]);
       assert.equal(res.summary.pushed, 505);
       assert.equal(res.summary.pulled, 2);
@@ -355,6 +357,25 @@ describe('study preference sync', () => {
     assert.deepEqual(Object.keys(prefs).sort(), [
       'bookmarkChanges', 'dailyNewLimit', 'dailyPlan', 'dailyReviewLimit', 'goalsChangedAt', 'kanaMixups',
     ]);
+  });
+
+  it('keeps custom speaking targets local while the server lacks speaking support', async () => {
+    const orig = globalThis.fetch;
+    const settings = { ...buildDefaultSettings(), syncUrl: 'https://sync.example.com', syncToken: 'test' };
+    settings.dailyPlan = { ...settings.dailyPlan!, focus: 'custom', speaking: 6 };
+    const adapter = createMemoryAdapter([], settings);
+    globalThis.fetch = async input => {
+      if (String(input).endsWith('/health')) return Response.json({ ok: true, listening: true });
+      assert.ok(String(input).includes('/sync/pull?'));
+      return Response.json({ events: [], latestSeq: 0, preferences: true });
+    };
+    try {
+      const { updatedSettings, summary } = await syncWithServer(adapter, settings);
+      assert.equal(summary.preferences, false);
+      assert.equal(updatedSettings.dailyPlan?.speaking, 6);
+    } finally {
+      globalThis.fetch = orig;
+    }
   });
 
   it('requires both the preference capability and a token, and ignores unrelated response fields', async () => {

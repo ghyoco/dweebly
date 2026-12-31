@@ -7,12 +7,12 @@ import {
 } from 'lucide-react-native';
 import { PracticeSession } from '../src/components/PracticeSession';
 import { ShinkaiPressable as Button } from '../src/components/ShinkaiPressable';
-import { cardKey, type LearningItem } from '../src/engine';
+import { cardKey, type LearningItem, type ReviewMode } from '../src/engine';
 import { scripts, skills } from '../src/engine/daily';
 import { practiceProgress, shuffled } from '../src/engine/kanaPractice';
 import {
   buildRound, isKana, kanaPool, lookalikePairs, practiceItems, studyGroup, unlockedWords, writable,
-  reviewMode, type DrillSkill, type PracticeCard,
+  type PracticeCard,
 } from '../src/engine/practice';
 import { defaultSelection, type PracticeSelection, type KanaOptions } from '../src/engine/selection';
 import { useApp } from '../src/state/AppContext';
@@ -21,7 +21,7 @@ import { cardShadowStyle, FONTS } from '../src/theme/tokens';
 type Launch = { title: string; cards: PracticeCard[]; goalMs?: number };
 type Section = 'kana' | 'words';
 type Level = keyof typeof levels;
-type Request = 'kana' | 'familiar' | DrillSkill;
+type Request = 'kana' | 'familiar' | ReviewMode;
 type Target = { pair?: string; ids?: string; mode?: string; from?: string; section?: string; level?: string; group?: string; script?: string; visit?: string };
 type Change = (patch: Partial<KanaOptions>) => void;
 type OptionProps = { options: KanaOptions; change: Change };
@@ -29,7 +29,7 @@ type OptionProps = { options: KanaOptions; change: Change };
 const sections = { kana: 'Kana', words: 'Words & sentences' };
 const modes = {
   learn: ['Learn', BookOpen, 'Study up to five sounds with memory cues, then try a quiz.'],
-  recognition: ['Reading', Languages, 'Type the reading in romaji or take a quiz.'],
+  recognition: ['Reading', Languages, 'Choose the romaji for the highlighted kana.'],
   speaking: ['Speaking', Mic, 'Say each kana aloud and check what was heard.'],
   listening: ['Listening', Headphones, 'Listen to a sound and choose the matching kana.'],
   writing: ['Writing', PenLine, 'Follow the stroke guide, repeat each character and rate your recall.'],
@@ -171,7 +171,7 @@ function Material({ options, change, items, readWords }: OptionProps & { items: 
   );
 }
 
-function modeSkills({ mode, mixed }: KanaOptions): DrillSkill[] {
+function modeSkills({ mode, mixed }: KanaOptions): ReviewMode[] {
   if (mode === 'mixed') return mixed;
   return [mode === 'writing' || mode === 'listening' || mode === 'speaking' ? mode : 'recognition'];
 }
@@ -179,7 +179,7 @@ function modeSkills({ mode, mixed }: KanaOptions): DrillSkill[] {
 function useKanaDeck(items: LearningItem[], options: KanaOptions) {
   const { dataset, cardStates, settings, events } = useApp();
   const { script, group, custom, mode } = options;
-  const pool = kanaPool(items, script, group, custom, cardStates, modeSkills(options).map(reviewMode), events);
+  const pool = kanaPool(items, script, group, custom, cardStates, modeSkills(options), events);
   const canWrite = pool.some(item => writable(item, dataset.strokes));
   const familiar = pool.filter(i => cardStates.has(cardKey(i.id, 'recognition')));
   const goalMs = mode === 'speed' ? practiceProgress(pool, events).goalMs : undefined;
@@ -227,7 +227,7 @@ function ModePanel({ options, change, deck, launch }: OptionProps & {
 }
 
 function Words({ play, level, select }: {
-  play: (mode: DrillSkill) => void; level: Level; select: (level: Level) => void;
+  play: (mode: ReviewMode) => void; level: Level; select: (level: Level) => void;
 }) {
   const router = useRouter();
   const open = (mode: 'word' | 'sentence') => router.navigate({ pathname: '/unlimited', params: { level, mode, visit: String(Date.now()) } });
@@ -235,7 +235,7 @@ function Words({ play, level, select }: {
     <>
       <Panel title="Vocabulary">
         <Segment labels={levels} value={level} select={select} />
-        <Activity label="Word reading" caption="Type the reading or take a quiz." Icon={Languages} press={() => play('recognition')} />
+        <Activity label="Word reading" caption="Read a Japanese sentence and choose its meaning." Icon={Languages} press={() => play('recognition')} />
         <Activity label="Speaking" caption="Say the word aloud and check your reading." Icon={Mic} press={() => play('speaking')} />
         <Activity label="Word listening" caption="Match the recording to a word." Icon={Headphones} press={() => play('listening')} />
         <Activity label="Kanji writing" caption="Use the stroke guide, then rate your writing." Icon={PenLine} press={() => play('writing')} />

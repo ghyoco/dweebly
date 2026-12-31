@@ -4,28 +4,28 @@ import { useFocusEffect } from 'expo-router';
 import { ArrowRight, Check, X } from 'lucide-react-native';
 import { stopSpeech } from '../audio/speech';
 import type { LearningItem } from '../engine';
+import { missionLabels } from '../engine/daily';
 import { shuffled } from '../engine/kanaPractice';
 import { gradePractice, isKana, practiceHint, practiceItems, shuffledRecall, type Attempt, type PracticeCard } from '../engine/practice';
 import { useApp } from '../state/AppContext';
 import { addMixup } from '../storage/types';
 import { cardShadowStyle, FONTS } from '../theme/tokens';
 import { Introduction, Listen, ListeningPrompt } from './PracticePrompt';
-import { PracticeReading, useReadingOptions, WriteFromReading } from './PracticeReading';
+import { PracticeReading, PracticeSpeaking, useSpeakingOptions, WriteFromReading } from './PracticeReading';
 import { PracticeRecap } from './PracticeRecap';
 import { useWritingOptions, WritingSession, type WritingOptions } from './WritingSession';
 import { ShinkaiPressable as Button } from './ShinkaiPressable';
 import { KumihimoCordBar } from './ShinkaiMotifs';
 
 const seconds = (ms: number) => (ms / 1000).toFixed(1) + 's';
-const skill = { speaking: 'Speaking', recognition: 'Reading', listening: 'Listening', writing: 'Writing' };
 
 type Props = {
   cards: PracticeCard[]; onClose: () => void; title: string; onComplete?: (skipAudio?: boolean) => void;
   daily?: string; goalMs?: number; onRepeat?: () => void; closeLabel?: string; switchSkill?: () => void;
-  writingOptions?: WritingOptions; readingOptions?: ReturnType<typeof useReadingOptions>;
+  writingOptions?: WritingOptions;
 };
 type QuestionProps = {
-  reading: ReturnType<typeof useReadingOptions>; refresh?: () => void; card: PracticeCard; peers: LearningItem[]; skip: () => void; next: (result: Attempt) => void; goalMs?: number;
+  speaking: ReturnType<typeof useSpeakingOptions>; refresh?: () => void; card: PracticeCard; peers: LearningItem[]; skip: () => void; next: (result: Attempt) => void; goalMs?: number;
 };
 
 function useSaveResult() {
@@ -40,7 +40,7 @@ function useSaveResult() {
       setError('Couldn’t save this review. Practice this item again later.');
       return;
     }
-    if (!mistaken || !isKana(item) || item.surface.length + mistaken.surface.length !== 2) return;
+    if (mode === 'speaking' || !mistaken || !isKana(item) || item.surface.length + mistaken.surface.length !== 2) return;
     try {
       await updateSettings(addMixup(settings, item.surface + mistaken.surface, mode));
     } catch (err) {
@@ -115,13 +115,14 @@ function useAnswer({ card }: QuestionProps) {
 }
 
 function Question(props: QuestionProps) {
-  const { card, peers, skip, goalMs, next, refresh, reading } = props;
+  const { card, peers, skip, goalMs, next, refresh, speaking } = props;
   const { palette: p } = useApp();
   const { items, startedRef, busy, submit, result, error } = useAnswer(props);
   const [writing, setWriting] = useState(false);
+  const drill = { item: card.item, items, submit, result, goalMs, write: () => { stopSpeech(); setWriting(true); } };
   return <>
-    {card.mode === 'recognition' ? <PracticeReading options={reading} item={card.item} items={items}
-      submit={submit} result={result} goalMs={goalMs} write={() => { stopSpeech(); setWriting(true); }} />
+    {card.mode === 'recognition' ? <PracticeReading {...drill} />
+      : card.mode === 'speaking' ? <PracticeSpeaking {...drill} options={speaking} />
       : result ? <Feedback result={result} goalMs={goalMs} />
       : <ListeningPrompt item={card.item} peers={peers} items={items} startedRef={startedRef}
         skip={() => { if (!busy.current) skip(); }} submit={submit} />}
@@ -141,7 +142,7 @@ function ResultRow({ result }: { result: Attempt }) {
     <View style={[s.row, { justifyContent: 'space-between' }]}>
       <View style={{ flex: 1 }}>
         <Text style={[s.label, { color: p.ink }]}>{item.surface}  ·  {item.romaji}</Text>
-        <Text style={[s.copy, { textAlign: 'left', color: p.inkMuted }]}>{skill[result.speaking ? 'speaking' : mode]}</Text>
+        <Text style={[s.copy, { textAlign: 'left', color: p.inkMuted }]}>{missionLabels[mode]}</Text>
       </View>
       <Text style={[s.label, { color: rating > 1 ? p.success : p.danger }]}>{rating > 1 ? '✓' : '×'} {seconds(ms)}</Text>
     </View>
@@ -161,9 +162,9 @@ function Recap({ results, goalMs, retry, onClose, onRepeat, closeLabel }: Summar
       <Text style={[s.copy, { color: p.inkMuted }]}>
         {seconds(average)} per answer {goalMs ? '· ' + (results.length - misses.length) + ' on target' : ''}
       </Text>
-      {results.map(result => <ResultRow key={(result.speaking ? 'speaking' : result.mode) + result.item.id} result={result} />)}
+      {results.map(result => <ResultRow key={result.mode + result.item.id} result={result} />)}
       {!!misses.length && <Button style={[s.cta, { backgroundColor: p.primary }]}
-        onPress={() => retry(shuffled(misses.map(({ item, mode, speaking }) => ({ item, mode, speaking }))))}>
+        onPress={() => retry(shuffled(misses.map(({ item, mode }) => ({ item, mode }))))}>
         <Text style={[s.label, { color: p.primaryInk }]}>Retry {misses.length}</Text>
       </Button>}
       {onRepeat && <Button style={[s.cta, { backgroundColor: p.primarySoft }]} onPress={onRepeat}>
@@ -174,9 +175,8 @@ function Recap({ results, goalMs, retry, onClose, onRepeat, closeLabel }: Summar
   );
 }
 
-function useRound({ cards, onClose, onComplete, goalMs }: Props) {
-  const reading = useReadingOptions(goalMs ? 'speed' : 'typing');
-  const speaking = useReadingOptions('speaking');
+function useRound({ cards, onClose, onComplete }: Props) {
+  const speaking = useSpeakingOptions();
   const [deck, setDeck] = useState(cards);
   const [results, setResults] = useState<Attempt[]>([]);
   const [studying, setStudying] = useState(() => cards.some(card => card.introduce));
@@ -197,7 +197,7 @@ function useRound({ cards, onClose, onComplete, goalMs }: Props) {
   const retry = (cards: PracticeCard[]) => { setDeck(cards); setResults([]); setDeferred(false); };
   const proceed = () => { stopSpeech(); setDeck(shuffledRecall(deck)); setStudying(false); };
   const refresh = () => setStudying(true);
-  return { reading, speaking, deck, results, studying, deferred, next, skip, retry, proceed, refresh };
+  return { speaking, deck, results, studying, deferred, next, skip, retry, proceed, refresh };
 }
 
 type Round = ReturnType<typeof useRound>;
@@ -206,7 +206,7 @@ function RoundHeader({ props, round }: { props: Props; round: Round }) {
   const { palette: p } = useApp();
   const { deck, results, studying, deferred } = round;
   const card = deck[results.length];
-  const label = card && skill[card.speaking ? 'speaking' : card.mode];
+  const label = card && missionLabels[card.mode];
   const title = label && props.title !== label ? props.title + ' · ' + label : props.title;
   return <>
     <View style={[s.row, { justifyContent: 'space-between' }]}>
@@ -235,7 +235,7 @@ function RoundContent({ props, round }: { props: Props; round: Round }) {
   const peers = deck.map(c => c.item);
   if (studying) return <Introduction items={intro.length ? intro.map(c => c.item) : peers} proceed={proceed} />;
   const review = props.daily && !results.length && !intro.length && peers.every(isKana);
-  return <Question reading={card.speaking ? round.speaking : props.readingOptions ?? round.reading} card={card} peers={peers} next={next} skip={skip} goalMs={props.goalMs}
+  return <Question speaking={round.speaking} card={card} peers={peers} next={next} skip={skip} goalMs={props.goalMs}
     refresh={review ? refresh : undefined} />;
 }
 

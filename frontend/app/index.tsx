@@ -3,7 +3,7 @@ import { Image, Platform, ScrollView, StyleSheet, Text, View, useWindowDimension
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ArrowRight, BookOpen, Brush, Check, ChevronRight, Headphones, Languages, Moon, RotateCcw, Route, SlidersHorizontal, Sparkles, Sun,
+  ArrowRight, BookOpen, Brush, Check, ChevronRight, Headphones, Languages, Mic, Moon, RotateCcw, Route, SlidersHorizontal, Sparkles, Sun,
 } from 'lucide-react-native';
 import { Fade, Panorama, scenes } from '../src/components/Scenery';
 import { TopBar, pageFrame, skyText } from '../src/components/Navigation';
@@ -55,7 +55,7 @@ function Hero({ finished }: { finished: boolean }) {
 }
 
 type Day = ReturnType<typeof useDaily>;
-const icons = { recognition: Languages, listening: Headphones, writing: Brush, mistakes: RotateCcw, vocabulary: BookOpen };
+const icons = { recognition: Languages, speaking: Mic, listening: Headphones, writing: Brush, mistakes: RotateCcw, vocabulary: BookOpen };
 
 function useStart() {
   const router = useRouter();

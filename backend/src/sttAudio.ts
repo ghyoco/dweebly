@@ -7,6 +7,7 @@ import path from 'node:path';
 import { createInterface, type Interface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { WORKER_SCRIPT } from './sttWorker.ts';
 import { HttpError } from './httpError.ts';
 import { createRateLimiter, extractClientIp, type RateLimitConfig } from './rateLimit.ts';
 
@@ -24,55 +25,6 @@ const KILL_ESCALATION_MS = 2_000;
 const MAX_STDERR_CHARS = 4096;
 const DEFAULT_IP_RATE_LIMIT: RateLimitConfig = { windowMs: 60_000, maxRequests: 10 };
 const DEFAULT_GLOBAL_RATE_LIMIT: RateLimitConfig = { windowMs: 60_000, maxRequests: 20 };
-
-const WORKER_SCRIPT = [
-  'import json, os, sys, wave, numpy as np',
-  'from faster_whisper import WhisperModel',
-  'model_name = os.environ.get("STT_MODEL", "base")',
-  'local_only = os.environ.get("STT_LOCAL_ONLY", "1") != "0"',
-  'model = WhisperModel(model_name, device="cpu", compute_type="int8", cpu_threads=4, local_files_only=local_only)',
-  'moonshine = None',
-  'try:',
-  '    from moonshine_voice import Transcriber, ModelArch',
-  '    mpath = os.path.expanduser("~/.cache/moonshine_voice/download.moonshine.ai/model/small-streaming-ja/quantized_26_08_23")',
-  '    if os.path.isdir(mpath):',
-  '        moonshine = Transcriber(model_path=mpath, model_arch=ModelArch.SMALL_STREAMING)',
-  'except Exception:',
-  '    moonshine = None',
-  'sys.stdout.write(json.dumps({"ready": True}) + "\\n")',
-  'sys.stdout.flush()',
-  'for raw in sys.stdin:',
-  '    line = raw.strip()',
-  '    if not line: continue',
-  '    try:',
-  '        req = json.loads(line)',
-  '        with wave.open(req["path"], "rb") as w:',
-  '            nframes = w.getnframes()',
-  '            if w.getframerate() != 16000 or w.getnchannels() != 1 or w.getsampwidth() != 2 or nframes > 16000 * 15:',
-  '                raise ValueError("PUBLIC:Audio exceeds 15s duration or format limits")',
-  '            pcm = np.frombuffer(w.readframes(nframes), dtype=np.int16).astype(np.float32) / 32768.0',
-  '        rms = float(np.sqrt(np.mean(pcm * pcm))) if len(pcm) else 0.0',
-  '        if rms < 0.004:',
-  '            out = {"text": "", "alternatives": [], "noSpeech": True}',
-  '        else:',
-  '            alts = []',
-  '            is_kana = req.get("mode") == "kana"',
-  '            if moonshine is not None and not is_kana:',
-  '                res = moonshine.transcribe_without_streaming(pcm.tolist(), 16000)',
-  '                mtext = "".join(ln.text for ln in res.lines).strip()',
-  '                if mtext: alts.append(mtext)',
-  '            segs, _ = model.transcribe(pcm, language="ja", beam_size=3, temperature=0.0, vad_filter=False, condition_on_previous_text=False, max_new_tokens=32)',
-  '            seg_list = list(segs)',
-  '            wtext = "".join(s.text for s in seg_list).strip()',
-  '            w_no_speech = (not wtext) or (len(seg_list) > 0 and all(s.no_speech_prob > 0.85 for s in seg_list))',
-  '            if not w_no_speech and wtext not in alts: alts.append(wtext)',
-  '            out = {"text": alts[0] if alts else "", "alternatives": alts, "noSpeech": len(alts) == 0}',
-  '    except Exception as exc:',
-  '        msg = str(exc)',
-  '        out = {"error": msg[7:], "public": True} if msg.startswith("PUBLIC:") else {"error": msg}',
-  '    sys.stdout.write(json.dumps(out, ensure_ascii=False) + "\\n")',
-  '    sys.stdout.flush()',
-].join('\n');
 
 export interface SttResult {
   text: string;
@@ -100,8 +52,10 @@ interface PendingJob {
   timer: NodeJS.Timeout;
 }
 
+type SttMode = 'kana' | 'kana-whisper' | 'word';
+
 interface WorkerHandle {
-  send: (payload: { path: string; mode: 'kana' | 'word' }) => Promise<SttResult>;
+  send: (payload: { path: string; mode: SttMode }) => Promise<SttResult>;
   kill: () => void;
 }
 
@@ -202,7 +156,7 @@ function createWorkerHandle(
     rl.close();
     terminateChild(child);
   };
-  const send = (payload: { path: string; mode: 'kana' | 'word' }) =>
+  const send = (payload: { path: string; mode: SttMode }) =>
     new Promise<SttResult>((resolve, reject) => {
       const timer = setTimeout(() => {
         kill();
@@ -225,6 +179,10 @@ function handleWorkerLine(
 ): void {
   const msg = parseJsonLine(line);
   if (!msg) return;
+  if (typeof msg.warning === 'string') {
+    console.warn('[stt]', msg.warning);
+    return;
+  }
   if (!state.ready && msg.ready === true) {
     state.ready = true;
     clearTimeout(startupTimer);
@@ -363,7 +321,7 @@ function createWorkerPool(pythonBin: string, workDir: string) {
     });
     return worker;
   };
-  const enqueue = (audio: Buffer, mode: 'kana' | 'word', isDisconnected: () => boolean) => {
+  const enqueue = (audio: Buffer, mode: SttMode, isDisconnected: () => boolean) => {
     const run = async (): Promise<SttResult | null> => {
       if (isDisconnected()) return null;
       if (!(await isAvailable())) throw new HttpError(503, 'Speech recognition worker is unavailable');
@@ -411,7 +369,8 @@ export function createSttService(config: SttServiceConfig = {}): SttService {
       if (isDisconnected()) return;
       if (body.length < 44) return sendJson(res, 400, { error: 'Audio payload is empty or too short' });
       if (!isSupportedAudioHeader(body)) return sendJson(res, 400, { error: 'Unsupported audio format' });
-      const mode = url.searchParams.get('mode') === 'kana' ? 'kana' : 'word';
+      const requested = url.searchParams.get('mode');
+      const mode = requested === 'kana' || requested === 'kana-whisper' ? requested : 'word';
       const result = await pool.enqueue(body, mode, isDisconnected);
       if (result && !isDisconnected() && !res.headersSent) sendJson(res, 200, result);
     } finally {

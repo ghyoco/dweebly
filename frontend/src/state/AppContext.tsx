@@ -355,7 +355,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
         setEvents(res.allEvents);
         setClockMs(Date.now());
         setSyncState('ok');
-        setSyncMessage(res.summary.deferred ? 'Update server to sync listening' : `+${res.summary.pulled} / ↑${res.summary.pushed}`);
+        setSyncMessage(res.summary.deferred ? 'Update server to sync pending reviews' : `+${res.summary.pulled} / ↑${res.summary.pushed}`);
         return res.summary;
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Sync failed';

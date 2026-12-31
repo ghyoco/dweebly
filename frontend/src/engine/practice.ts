@@ -4,15 +4,11 @@ import { kanaTables, kanaWords, lookalikesFor, mnemonicFor, type KanaScript } fr
 import { gradeKana, shuffled } from './kanaPractice';
 import type { CharacterStrokes, LearningItem, Rating, ReviewEvent, ReviewMode, StoredMixup } from './types';
 
-export type PracticeCard = { item: LearningItem; mode: ReviewMode; speaking?: boolean; introduce?: boolean };
+export type PracticeCard = { item: LearningItem; mode: ReviewMode; introduce?: boolean };
 export type Attempt = PracticeCard & { ms: number; rating: Rating; answer: string; mistaken?: LearningItem };
 export type ScriptFilter = KanaScript | 'mixed';
 export type PracticeSet = 'basic' | 'marked' | 'combinations' | 'custom' | 'weak';
-export type DrillSkill = ReviewMode | 'speaking';
-export function reviewMode(skill: DrillSkill): ReviewMode {
-  return skill === 'speaking' ? 'recognition' : skill;
-}
-export type PracticeMode = DrillSkill | 'learn' | 'pairs' | 'speed' | 'mixed';
+export type PracticeMode = ReviewMode | 'learn' | 'pairs' | 'speed' | 'mixed';
 type States = ReadonlyMap<string, CardState>;
 type Strokes = Readonly<Record<string, CharacterStrokes>>;
 
@@ -112,7 +108,7 @@ export function studyGroup(pool: LearningItem[], states: States) {
   return unseen.length ? unseen.sort((a, b) => a.orderIndex - b.orderIndex).slice(0, 5) : shuffled(pool).slice(0, 5);
 }
 
-export function buildRound(pool: LearningItem[], skills: readonly DrillSkill[], strokes: Strokes): PracticeCard[] {
+export function buildRound(pool: LearningItem[], skills: readonly ReviewMode[], strokes: Strokes): PracticeCard[] {
   const deck = shuffled(pool);
   const writing = deck.filter(item => writable(item, strokes));
   const modes = shuffled(skills.filter(mode => mode !== 'writing' || writing.length > 0));
@@ -120,12 +116,11 @@ export function buildRound(pool: LearningItem[], skills: readonly DrillSkill[], 
   const cards: PracticeCard[] = [];
   const limit = Math.min(10, Math.max(deck.length, modes.length));
   for (let i = 0; cards.length < limit && i < limit * modes.length; i++) {
-    const skill = modes[i % modes.length];
-    const mode = reviewMode(skill);
+    const mode = modes[i % modes.length];
     const candidates = mode === 'writing' ? writing : deck;
     const item = candidates.find(other => !cards.some(c => c.item === other))
-      ?? candidates.find(other => !cards.some(c => c.item === other && (c.speaking ? 'speaking' : c.mode) === skill));
-    if (item) cards.push(skill === 'speaking' ? { item, mode, speaking: true } : { item, mode });
+      ?? candidates.find(other => !cards.some(c => c.item === other && c.mode === mode));
+    if (item) cards.push({ item, mode });
   }
   return cards;
 }
@@ -170,10 +165,10 @@ export function readingChoices(item: LearningItem, items: LearningItem[]) {
 export function gradePractice(card: PracticeCard, items: LearningItem[], answer: string, ms: number, choice?: LearningItem): Attempt {
   if (card.mode === 'writing') throw new Error('Use the writing rating bar to record a writing review.');
   const { item, mode } = card;
-  if (mode === 'recognition') {
+  if (mode === 'recognition' || mode === 'speaking') {
     if (choice) {
       const mistaken = choice.id === item.id ? undefined : choice;
-      return { ...card, ms, answer: choice.meaning, mistaken, rating: mistaken ? 1 : ms > 5000 * item.surface.length ? 2 : 3 };
+      return { ...card, ms, answer, mistaken, rating: mistaken ? 1 : ms > 5000 * item.surface.length ? 2 : 3 };
     }
     const symbols = isKana(item) ? items.filter(i => i.script === item.script) : [];
     const { correct, mistaken } = gradeKana(item, answer, ms, symbols);

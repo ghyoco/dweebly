@@ -127,6 +127,25 @@ describe('Ubuntu sync server', () => {
     const expected = { ...base, bookmarkChanges: { a: -15, b: 14, c: 22 }, kanaMixups: [first, second] };
     assert.deepEqual(await sync(other), expected);
     assert.deepEqual(await sync(original), expected);
+    const dailyPlan = { script: 'hiragana', focus: 'custom', recognition: 1, listening: 2, writing: 0,
+      mistakes: 0, vocabulary: 0, speaking: 3 };
+    const custom = { ...expected, dailyPlan, goalsChangedAt: 4 };
+    assert.deepEqual(await sync(custom), custom);
+    assert.deepEqual(await sync(original), custom);
+  });
+
+  it('syncs speaking separately and hides it from clients with older review modes', async () => {
+    const { baseUrl } = await startTestServer();
+    const events = [sampleEvent('read', 'hiragana-001'), sampleEvent('say', 'hiragana-001')]
+      .map((event, i) => ({ ...event, mode: i ? 'speaking' : 'recognition' }));
+    const push = await fetch(baseUrl + '/sync/push', { method: 'POST', body: JSON.stringify({ events }) });
+    assert.equal(push.status, 200);
+    const pull = async (query: string) => (await fetch(baseUrl + '/sync/pull?since_seq=0&' + query)).json() as
+      Promise<{ events: StoredReviewEvent[] }>;
+    assert.deepEqual((await pull('listening=1')).events.map(e => e.mode), ['recognition']);
+    assert.deepEqual((await pull('listening=1&speaking=1')).events.map(e => e.mode), ['recognition', 'speaking']);
+    const health = await (await fetch(baseUrl + '/health')).json() as { speaking: boolean };
+    assert.equal(health.speaking, true);
   });
 
   it('preserves listening in opt-in pulls and lets older readers pass listening-only ranges', async () => {

@@ -143,6 +143,12 @@ function Feedback({ attempt, typing, finish }: Pick<Props, 'typing' | 'finish'> 
     <>
       {voice.status === 'listening' && <VoiceMeter level={voice.level} />}
       {!!message && <Text accessibilityLiveRegion="polite" style={[styles.note, { color }]}>{message}</Text>}
+      {!!miss && voice.canRetryWithWhisper && !typing && !attempt.dictating && (
+        <Button style={styles.help} onPress={() => { attempt.edit(''); voice.start(true); }}>
+          <Mic size={17} color={p.primary} />
+          <Text style={[styles.label, { color: p.primary }]}>Speak again with Whisper</Text>
+        </Button>
+      )}
       {!!miss && (
         <Button style={styles.help} onPress={() => finish(null)}>
           <Text style={[styles.label, { color: p.primary }]}>Study the answer</Text>

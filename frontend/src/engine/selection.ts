@@ -1,7 +1,8 @@
-import type { DrillSkill, PracticeMode, PracticeSet, ScriptFilter } from './practice';
+import type { ReviewMode } from './types';
+import type { PracticeMode, PracticeSet, ScriptFilter } from './practice';
 
 export type KanaOptions = {
-  script: ScriptFilter; group: PracticeSet; mode: PracticeMode; custom: string[]; mixed: DrillSkill[];
+  script: ScriptFilter; group: PracticeSet; mode: PracticeMode; custom: string[]; mixed: ReviewMode[];
 };
 export type PracticeSelection = KanaOptions & {
   section: 'kana' | 'words';

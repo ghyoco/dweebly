@@ -54,4 +54,37 @@ describe('Voice audio encoding & recognition helpers', () => {
     assert.equal(speech.update(0.004, 1500), 'done'); // 900ms trailing silence -> finalize
     assert.equal(speech.isSilent(), false);
   });
+
+  it('detects short quiet kana and submits 300ms after the last voiced frame', () => {
+    const kana = createVadTracker(0, 'kana');
+    assert.equal(kana.update(0.001, 20), 'continue');
+    assert.equal(kana.update(0.008, 200), 'continue');
+    assert.equal(kana.update(0.007, 220), 'continue');
+    assert.equal(kana.update(0.001, 400), 'continue');
+    assert.equal(kana.update(0.009, 450), 'continue');
+    assert.equal(kana.update(0.001, 749), 'continue');
+    assert.equal(kana.update(0.001, 750), 'done');
+    assert.equal(kana.isSilent(), false);
+  });
+
+  it('ignores steady room noise and a single click before a kana', () => {
+    const kana = createVadTracker(0, 'kana');
+    for (const [ms, rms] of [[20, 0.006], [40, 0.007], [60, 0.02], [80, 0.006], [500, 0.006]]) {
+      assert.equal(kana.update(rms, ms), 'continue');
+    }
+    kana.update(0.03, 600);
+    kana.update(0.02, 620);
+    assert.equal(kana.update(0.006, 920), 'done');
+  });
+
+  it('preserves the longer word pause and initial silence timeout', () => {
+    const word = createVadTracker(0, 'word');
+    word.update(0.04, 20);
+    word.update(0.04, 40);
+    assert.equal(word.update(0.005, 889), 'continue');
+    assert.equal(word.update(0.005, 890), 'done');
+    const kana = createVadTracker(0, 'kana');
+    assert.equal(kana.update(0, 8000), 'done');
+    assert.equal(kana.isSilent(), true);
+  });
 });

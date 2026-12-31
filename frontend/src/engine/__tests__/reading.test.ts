@@ -34,6 +34,26 @@ describe('Reading practice', () => {
     assert.ok(!matchesTypedReading(card('し'), 'chi'));
   });
 
+  it('accepts isolated spoken homophones without changing typed or word grading', () => {
+    for (const [surface, transcript] of [
+      ['て', '手。'], ['ユ', '湯'], ['き', '木'], ['め', '目'], ['に', '２.'], ['ニ', '二'], ['り', '利'], ['ち', '地'],
+    ]) {
+      assert.ok(matchesSpokenReading(card(surface), transcript), transcript);
+      assert.ok(!matchesTypedReading(card(surface), transcript), transcript);
+    }
+    assert.equal(matchesAnySpokenReading(card('て'), ['手', 'テ']), 'テ');
+    assert.equal(matchesAnySpokenReading(card('ゆ'), ['湯']), '湯');
+    assert.ok(!matchesSpokenReading({ surface: 'ゆめ', reading: 'ゆめ', romaji: 'yume' }, '湯目'));
+  });
+
+  it('rejects different voicing, extra morae, and ambiguous English transcripts', () => {
+    assert.ok(matchesSpokenReading(card('ゆ'), 'ユー。'));
+    for (const [surface, transcript] of [
+      ['ゆ', 'You'], ['ゆ', 'ゆう'], ['ゆ', 'よう'], ['ゆ', '湯う'],
+      ['て', 'で'], ['で', 'て'], ['で', '手'], ['み', '2'],
+    ]) assert.equal(matchesAnySpokenReading(card(surface), [transcript]), null, transcript);
+  });
+
   it('compares full transcripts, including kana, numbers and punctuation', () => {
     assert.ok(matchesSpokenReading(card('学校'), ' ガッコウ。'));
     assert.ok(matchesSpokenReading(card('四'), '４'));

@@ -158,7 +158,8 @@ function getItemStatus(item: LearningItem, cardStates: ReadonlyMap<string, CardS
   const rec = cardStates.get(cardKey(item.id, 'recognition'));
   const wr = cardStates.get(cardKey(item.id, 'writing'));
   if (rec?.knownSkipped || wr?.knownSkipped) return 'known';
-  if (rec?.reps || wr?.reps || cardStates.get(cardKey(item.id, 'listening'))?.reps) return 'studied';
+  if (rec?.reps || wr?.reps || cardStates.get(cardKey(item.id, 'listening'))?.reps
+    || cardStates.get(cardKey(item.id, 'speaking'))?.reps) return 'studied';
   return 'new';
 }
 

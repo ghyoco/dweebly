@@ -118,16 +118,16 @@ function mapEventRow(row: RawEventRow): StoredReviewEvent {
   };
 }
 
-export function pullReviewEvents(db: DatabaseSync, sinceSeq: number, limit = 1000, listening = true): PullResult {
+export function pullReviewEvents(db: DatabaseSync, sinceSeq: number, limit = 1000, listening = true, speaking = true): PullResult {
   const rows = db
     .prepare(`
       SELECT seq, event_id, item_id, mode, rating, duration_ms, reviewed_at, device_id, skipped_known
       FROM review_events
-      WHERE seq > ? AND (? = 1 OR mode <> 'listening')
+      WHERE seq > ? AND (? = 1 OR mode <> 'listening') AND (? = 1 OR mode <> 'speaking')
       ORDER BY seq ASC
       LIMIT ?
     `)
-    .all(sinceSeq, Number(listening), limit + 1) as unknown as RawEventRow[];
+    .all(sinceSeq, Number(listening), Number(speaking), limit + 1) as unknown as RawEventRow[];
   const hasMore = rows.length > limit;
   const page = hasMore ? rows.slice(0, limit) : rows;
   return {

@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useReadingOptions } from '../src/components/PracticeReading';
 import { PracticeSession } from '../src/components/PracticeSession';
 import { ShinkaiPressable as Button } from '../src/components/ShinkaiPressable';
 import { useWritingOptions, type WritingOptions } from '../src/components/WritingSession';
@@ -37,10 +36,10 @@ function RetryPrompt({ count, caption, retry, close }: {
 
 type BlockProps = {
   missions: Mission[]; caption: string; cursor: DailyCursor; advance: (cursor: DailyCursor) => void;
-  readingOptions: ReturnType<typeof useReadingOptions>; writingOptions: WritingOptions;
+  writingOptions: WritingOptions;
 };
 
-function GuidedBlock({ missions, caption, cursor, advance, readingOptions, writingOptions }: BlockProps) {
+function GuidedBlock({ missions, caption, cursor, advance, writingOptions }: BlockProps) {
   const router = useRouter();
   // Snapshot only this block. The next block reads the latest saved reviews, including its predecessor's final rating.
   const [block] = useState(() => {
@@ -57,17 +56,16 @@ function GuidedBlock({ missions, caption, cursor, advance, readingOptions, writi
     attempted: new Set([...cursor.attempted, ...block.cards.map(promptKey)]),
     skipAudio: skipAudio || cursor.skipAudio,
   });
-  return <PracticeSession readingOptions={readingOptions} title={missionLabels[block.id]} cards={block.cards} writingOptions={writingOptions}
+  return <PracticeSession title={missionLabels[block.id]} cards={block.cards} writingOptions={writingOptions}
     daily={caption} onClose={close} onComplete={complete} />;
 }
 
 function GuidedSession({ selected }: { selected?: string }) {
-  const readingOptions = useReadingOptions();
   const writingOptions = useWritingOptions();
   const { missions, done, total, retryKeys } = useDaily();
   const choices = missions.filter(m => !selected || m.id === selected);
   const [cursor, setCursor] = useState(() => resumeCursor(choices, retryKeys));
-  return <GuidedBlock readingOptions={readingOptions} key={cursor.attempted.size} missions={choices} cursor={cursor}
+  return <GuidedBlock key={cursor.attempted.size} missions={choices} cursor={cursor}
     caption={`Today · ${done} of ${total} complete`} writingOptions={writingOptions} advance={setCursor} />;
 }
 
